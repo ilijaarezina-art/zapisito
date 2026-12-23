@@ -19,6 +19,11 @@ export function poljeZapisnika(opis: string): { naziv: string; vrednost: string 
   return p ? { naziv: p.naziv, vrednost: opis.slice(p.naziv.length + 1).replace(/^ /, '') } : null;
 }
 export const upisiPolje = (naziv: string, vrednost: string) => `${naziv}: ${vrednost}`;
+/** Prazni redovi u polju zapisnika služe samo dok se kuca i ne čuvaju se. */
+export function bezPraznihRedova(opis: string): string {
+  const p = poljeZapisnika(opis);
+  return p ? upisiPolje(p.naziv, p.vrednost.split('\n').filter(r => r.trim()).join('\n')) : opis;
+}
 export const jeZapisnik = (stavke: { opis: string }[]) => stavke.filter(s => poljeZapisnika(s.opis || '')).length > 1;
 
 /** Kategorije na početnom ekranu, istim redom kao dugmad „Napravi novo“. */

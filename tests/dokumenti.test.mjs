@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { htmlBeleske, htmlPredracuna, izvozTeksta, napraviKopiju, nazivFajla, procitajKopiju, tekstBeleske, zaNaplatu } from '../src/services/dokumenti.ts';
-import { jeZapisnik, kategorija, osnovaOd, poKategorijama, poljeZapisnika, prazna, UGRADJENI, upisiPolje, zapisnikIzTeksta } from '../src/services/sabloni.ts';
+import { bezPraznihRedova, jeZapisnik, kategorija, osnovaOd, poKategorijama, poljeZapisnika, prazna, UGRADJENI, upisiPolje, zapisnikIzTeksta } from '../src/services/sabloni.ts';
 const b = x => ({ uuid_lokalni: 'local_1', sirovi_tekst: '', naslov: '', klijent_ime: '', lokacija: '', iznos: 0, valuta: 'RSD', je_kapara: false, rok_datum: null, opis_zadatka: '', je_zavrseno: false, kreirano_na_uredjaju: '2026-12-23T10:00:00.000Z', is_synced: true, vlasnik_id: 7, server_id: 3, tip_zabelezke: 'beleska', ...x });
 const s = (opis, x = {}) => ({ opis, iznos: 0, valuta: 'RSD', kupljeno: false, ...x });
 const posao = b({ tip_zabelezke: 'posao', naslov: 'Kupatilo', iznos: 1000, obracunaj_pdv: true, pdv_procenat: 20, pdv_iznos: 200, ukupno_sa_pdv: 1200, stavke: [s('Fug <b>masa</b>', { kolicina: 2, jed_mere: 'kg', jed_cena: 500, iznos: 1000 })] });
@@ -52,6 +52,10 @@ test('zapisnik: polja i snimljen tekst', () => {
   assert.deepEqual(v('samo običan tekst').slice(4), ['Samo običan tekst']);
   const z = zapisnikIzTeksta('teme budžet', d);
   assert.ok(jeZapisnik(z.stavke)); assert.ok(!prazna({ ...z, rok_datum: null, iznos: 0 }));
+});
+test('prazni redovi zapisnika se ne cuvaju', () => {
+  assert.equal(bezPraznihRedova('Dogovoreno: a\n\nb\n'), 'Dogovoreno: a\nb');
+  assert.equal(bezPraznihRedova('Teme: '), 'Teme: '); assert.equal(bezPraznihRedova('x\n'), 'x\n');
 });
 test('kategorije na pocetnom ekranu', () => {
   const zap = b({ stavke: [s('Prisutni: Ana'), s('Teme: ')] }), lista = b({ meta: { kucice: true }, stavke: [s('x')] }), obicna = b({ stavke: [s('y')] });

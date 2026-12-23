@@ -123,3 +123,28 @@ test('nova sesija se otvara bez razmaka kad motor to dozvoli', sa(async tik => {
   const { dik, motor, d } = pripremi(); motor.razmakMs = 0; await dik.pokreni(); tik(5000);
   d().rezultat('hleb', true); d().kraj(); tik(1); assert.equal(motor.sesija, 2);
 }));
+test('pauza pa nastavak u istoj celini: nov red ostaje', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni();
+  d().rezultat('marko naručuje dvadeset pet vreća', false); tik(3100);
+  assert.equal(log.tekst, 'marko naručuje dvadeset pet vreća\n');
+  d().rezultat('marko naručuje dvadeset pet vreća ana zove', false);
+  assert.equal(log.tekst, 'marko naručuje dvadeset pet vreća\nana zove');
+  tik(3100); d().rezultat('marko naručuje 25 vreća ana zove majstora do petka', true);
+  assert.equal(log.tekst, 'marko naručuje 25 vreća\nana zove\nmajstora do petka');
+  assert.deepEqual(log.stavke, ['marko naručuje 25 vreća', 'ana zove']);
+}));
+test('zakasnela potvrda ne produzava pauzu', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni();
+  d().rezultat('dva hleba', false); tik(2000); d().rezultat('dva hleba', true); tik(1100);
+  assert.deepEqual(log.stavke, ['dva hleba']);
+}));
+test('pauza pa prekid sesije: nov red ostaje', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni();
+  d().rezultat('prva stavka', false); tik(3100); d().kraj(); tik(300); d().rezultat('druga', true);
+  assert.equal(log.tekst, 'prva stavka\ndruga');
+}));
+test('kratka pauza ne deli', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni();
+  d().rezultat('prvi', false); tik(2500); d().rezultat('prvi drugi', false); tik(2500); d().rezultat('prvi drugi treći', true);
+  assert.equal(log.tekst, 'prvi drugi treći');
+}));

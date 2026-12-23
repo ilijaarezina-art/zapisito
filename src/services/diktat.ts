@@ -62,6 +62,29 @@ export function uLatinicu(tekst: string): string {
 const KOMANDA_NOVA_STAVKA = /(?:^|[\s,.;])(?:(?:nova|sledeća|sledeca)\s+stavka|novi\s+red)(?=$|[\s,.;:])[\s,.;:]*/i;
 
 const spoji = (a: string, b: string) => [a.trim(), b.trim()].filter(Boolean).join(' ');
+/** Kao spoji, ali čuva nov red na kraju prvog dela. */
+const nastavi = (a: string, b: string) => (!a ? b : !b ? a : a.endsWith('\n') ? a + b : `${a} ${b}`);
+
+/** Pauza napravljena usred celine: posle koliko reči i posle koje reči počinje nov red. */
+interface Granica { posle: number; rec: string }
+
+/**
+ * Umeće nov red na mesta pauza. Prepoznavanje naknadno ispravlja reči ("dvadeset pet" postaje "25"),
+ * pa se mesto traži po poslednjoj izgovorenoj reči, a broj reči je samo oslonac.
+ */
+function saGranicama(tekst: string, granice: Granica[]): string {
+  if (!granice.length || !tekst) return tekst;
+  const r = tekst.split(/\s+/).filter(Boolean);
+  const mesta = new Set(granice.map(g => {
+    for (let d = 0; d <= 4; d++) {
+      for (const i of [g.posle - d, g.posle + d]) {
+        if (i > 0 && i <= r.length && r[i - 1].toLowerCase() === g.rec) return i;
+      }
+    }
+    return Math.min(g.posle, r.length);
+  }));
+  return r.map((x, i) => x + (mesta.has(i + 1) ? '\n' : i < r.length - 1 ? ' ' : '')).join('');
+}
 
 const reci = (t: string) => t.toLowerCase().split(/[\s,.;:!?]+/).filter(Boolean);
 
@@ -77,6 +100,7 @@ export class SastavljacGovora {
   private privremeno = '';
   private odlozeno = ''; // izgovoreno koje motor nije potvrdio, a počeo je novu rečenicu
   private sirovoPrivremeno = '';
+  private granice: Granica[] = [];
   private poslednjaCelina = '';
   private preskociReci = 0;
   private ponavljaPrethodno: boolean;
@@ -115,12 +139,16 @@ export class SastavljacGovora {
       if (reci(this.odlozeno).filter(r => ima.includes(r)).length * 2 > reci(this.odlozeno).length) this.odlozeno = '';
     }
     if (!zavrsni) {
-      if (this.odbacujePrivremeno && novaRecenica(this.privremeno, tekst)) this.odlozeno = spoji(this.odlozeno, this.privremeno);
+      if (this.odbacujePrivremeno && novaRecenica(this.privremeno, tekst)) {
+        this.odlozeno = nastavi(this.odlozeno, saGranicama(this.privremeno, this.granice));
+        this.granice = [];
+      }
       this.privremeno = tekst;
       this.sirovoPrivremeno = ceo;
       return [];
     }
-    tekst = spoji(this.odlozeno, tekst);
+    tekst = nastavi(this.odlozeno, saGranicama(tekst, this.granice));
+    this.granice = [];
     this.odlozeno = '';
     this.privremeno = '';
     this.sirovoPrivremeno = '';
@@ -131,7 +159,7 @@ export class SastavljacGovora {
 
   private dodaj(tekst: string): string[] {
     const zakljucene: string[] = [];
-    const delovi = tekst.split(KOMANDA_NOVA_STAVKA);
+    const delovi = tekst.split('\n').flatMap(red => red.split(KOMANDA_NOVA_STAVKA));
     delovi.forEach((deo, i) => {
       if (i > 0) zakljucene.push(...this.zakljuciStavku());
       this.tekuca = spoji(this.tekuca, deo);
@@ -139,9 +167,17 @@ export class SastavljacGovora {
     return zakljucene;
   }
 
+  /** Pauza usred celine: reči koje slede idu u nov red i kad motor sve potvrdi odjednom. */
+  oznaciPauzu() {
+    const r = this.privremeno.split(/\s+/).filter(Boolean);
+    if (!r.length || this.granice.some(g => g.posle === r.length)) return;
+    this.granice.push({ posle: r.length, rec: r[r.length - 1].toLowerCase() });
+  }
+
   /** Mikrofon se ugasio pre završnog rezultata: sačuvaj ono što je već viđeno. */
   potvrdiPrivremeno(): string[] {
-    const t = spoji(this.odlozeno, this.privremeno);
+    const t = nastavi(this.odlozeno, saGranicama(this.privremeno, this.granice));
+    this.granice = [];
     this.odlozeno = '';
     this.privremeno = '';
     this.sirovoPrivremeno = '';
@@ -164,6 +200,7 @@ export class SastavljacGovora {
     this.tekuca = redovi.pop() || '';
     this.stavke = redovi;
     this.odlozeno = '';
+    this.granice = [];
     if (this.privremeno) {
       this.preskociReci += this.privremeno.split(/\s+/).length;
       this.privremeno = '';
@@ -174,10 +211,10 @@ export class SastavljacGovora {
   get brojStavki() { return this.stavke.filter(s => s.trim()).length; }
 
   stanje(): StanjeDiktata {
-    const tekucaStavka = spoji(spoji(this.tekuca, this.odlozeno), this.privremeno);
+    const nepotvrdjeno = nastavi(this.odlozeno, saGranicama(this.privremeno, this.granice));
     // Dok korisnik kuca, razmak na kraju reda mora da ostane
-    const zaPrikaz = this.privremeno ? tekucaStavka : this.tekuca;
-    return { tekst: [...this.stavke, zaPrikaz].join('\n'), tekucaStavka };
+    const zaPrikaz = nepotvrdjeno ? nastavi(this.tekuca.trim(), nepotvrdjeno) : this.tekuca;
+    return { tekst: [...this.stavke, zaPrikaz].join('\n'), tekucaStavka: zaPrikaz.split('\n').pop()!.trim() };
   }
 }
 
@@ -207,7 +244,6 @@ export class Diktat {
   private biloRezultata = false;
   private brziPrekidi = 0;
   private mrezneGreske = 0;
-  private pauzaIstekla = false;
   private tPauza: any = null;
   private tTisina: any = null;
   private tRestart: any = null;
@@ -260,8 +296,9 @@ export class Diktat {
 
   novaStavka() {
     if (this.s.imaPrivremeno) {
-      // Sačekaj završni rezultat, inače bi se iste reči pojavile dvaput
-      this.pauzaIstekla = true;
+      // Reči još nisu potvrđene: upamti mesto, a stavka se zaključuje kad stigne završni rezultat
+      this.s.oznaciPauzu();
+      this.javiPromenu();
       return;
     }
     this.javiStavke(this.s.zakljuciStavku());
@@ -297,15 +334,12 @@ export class Diktat {
     this.brziPrekidi = 0;
     this.mrezneGreske = 0;
     this.osveziTisinu();
+    const pre = this.s.stanje().tekst;
     const zakljucene = this.s.primi(tekst, zavrsni);
     this.javiStavke(zakljucene);
-    if (zavrsni && this.pauzaIstekla) {
-      this.pauzaIstekla = false;
-      this.javiStavke(this.s.zakljuciStavku());
-    } else {
-      this.pauzaIstekla = false;
-      this.zakaziPauzu();
-    }
+    // Pauza se meri od poslednje nove reči. Potvrda već prikazanih reči stiže sa zakašnjenjem i ne produžava je.
+    const posle = this.s.stanje().tekst;
+    if (zavrsni ? reci(posle).length > reci(pre).length : posle !== pre) this.zakaziPauzu();
     this.javiPromenu();
   }
 
@@ -330,10 +364,6 @@ export class Diktat {
   private naKraj() {
     if (this.tKraj) { clearTimeout(this.tKraj); this.tKraj = null; }
     this.javiStavke(this.s.potvrdiPrivremeno());
-    if (this.pauzaIstekla) {
-      this.pauzaIstekla = false;
-      this.javiStavke(this.s.zakljuciStavku());
-    }
     this.javiPromenu();
 
     if (!this.aktivan) {
