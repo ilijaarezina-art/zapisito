@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Obavestenja } from './src/services/obavestenja';
+import { proveriAzuriranje } from './src/services/azuriranje';
 import { ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
 import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
 import { tipBeleske } from './src/services/pregled';
@@ -45,8 +46,13 @@ export default function App() {
       if (nacrt?.tekst.trim()) idiNa({ ime: 'snimanje', nacrt });
       setSpremno(true);
       SyncService.osveziPodesavanja();
+      proveriAzuriranje();
     });
-    const a = AppState.addEventListener('change', s => { if (s === 'active') SyncService.osveziPodesavanja(); });
+    const a = AppState.addEventListener('change', s => {
+      if (s !== 'active') return;
+      SyncService.osveziPodesavanja();
+      proveriAzuriranje();
+    });
     return () => a.remove();
   }, []);
 

@@ -20,3 +20,22 @@ test('nabavka: decimale i cena', () => {
   assert.deepEqual(s.map(x => [x.opis, x.kolicina, x.iznos]), [['Jabuke', '2.5 kg', 0], ['Kafa', '1 kom', 350]]);
 });
 test('minuti termina', () => { const d = rok('sutra u 10:30'); assert.deepEqual([d.getHours(), d.getMinutes()], [10, 30]); assert.equal(rok('sutra u 10').getMinutes(), 0); });
+test('termin: klijent i ostatak', () => {
+  for (const [t, ime, opis, mesto = ''] of [
+    ['Marko sutra u 10', 'Marko', ''],
+    ['marko petrović prekosutra u 9 sati', 'Marko Petrović', ''],
+    ['Marko servis bojlera sutra u 5 popodne', 'Marko', 'Servis bojlera'],
+    ['Popravka česme sutra u 10', '', 'Popravka česme'],
+    ['Sutra u 9 Marko donosi ploče', 'Marko', 'Donosi ploče'],
+    ['kod Marka Petrovića u petak u 17 servis bojlera', 'Marka Petrovića', 'Servis bojlera'],
+    ['Zakaži Nikolu u ponedeljak u 8 krečenje', 'Nikolu', 'Krečenje'],
+    ['Marko sledeći petak u 10', 'Marko', 'Sledeći petak'],
+    ['Jelena 064 123 4567 sutra u 14 na adresi Knez Mihailova 12, zamena brave', 'Jelena', 'Na adresi Knez Mihailova 12, zamena brave', 'Knez Mihailova 12'],
+    ['Ana sutra u 9 popravka slavine u kupatilu', 'Ana', 'Popravka slavine u kupatilu']
+  ]) {
+    const r = parsirajTekst(t, 'zakazano');
+    assert.deepEqual([r.klijent_ime, r.opis_zadatka, r.lokacija], [ime, opis, mesto], t);
+  }
+  assert.equal(rok('Marko sutra u 5 popodne').getHours(), 17);
+  assert.equal(rok('Petar u subotu ujutro').getHours(), 9);
+});

@@ -8,9 +8,8 @@ import BiracVremena from '../ui/BiracVremena';
 import BrojProba from '../ui/BrojProba';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
+import Verzija from '../ui/Verzija';
 import { B, jeTamna, POZADINE, SIRINA_TEKSTA, stilovi, TIPOVI } from '../ui/tema';
-
-const VERZIJA: string = require('../../package.json').version;
 
 const uDatum = (minuta: number) => new Date(new Date().setHours(0, minuta, 0, 0));
 
@@ -122,7 +121,7 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { kori
         <View style={st.blok}>
           <Dugme tekst="Nalog i pretplata" vrsta="sporedno" onPress={onNalog} />
           <Dugme tekst="Politika privatnosti" vrsta="sporedno" onPress={() => Linking.openURL('https://bookmymusic.rs/zapisito/privatnost.html')} />
-          <Text style={[st.tekst, { textAlign: 'center' }]}>ZapišiTo {VERZIJA}</Text>
+          <Verzija />
         </View>
       </ScrollView>
     </View>

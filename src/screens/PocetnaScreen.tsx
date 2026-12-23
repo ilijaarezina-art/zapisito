@@ -16,6 +16,7 @@ import { Akcija, PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
 import PanelSablona from '../ui/PanelSablona';
 import { akcijeDeljenja } from '../ui/akcijeBeleske';
+import Verzija from '../ui/Verzija';
 import { B, pauzaRecima, potvrdi, TIPOVI, stilovi } from '../ui/tema';
 
 interface Props {
@@ -130,6 +131,7 @@ export default function PocetnaScreen(p: Props) {
   useEffect(() => { if (tip && !tipovi.some(t => t.tip === tip)) setTip(null); }, [tipovi, tip]);
 
   const izabrana = panel?.uuid ? sve.find(b => b.uuid_lokalni === panel.uuid) : undefined;
+  const [visinaDna, setVisinaDna] = useState(31 + ivice.bottom); // dugmad stoje iznad reda sa verzijom
   const zatvoriPanel = () => setPanel(null);
   const izSablona = async (o: Osnova) => { const b = await StorageService.napraviOd(o); p.onBeleska(b.uuid_lokalni, tipBeleske(b)); };
 
@@ -218,7 +220,7 @@ export default function PocetnaScreen(p: Props) {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 120 + ivice.bottom }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 120 }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         {potrebnaPrijava && (
           <View style={st.obavestenje}>
             <Text style={st.obavestenjeTekst}>Prijava je istekla. Beleške su na telefonu, ali se ne čuvaju na serveru.</Text>
@@ -288,8 +290,12 @@ export default function PocetnaScreen(p: Props) {
         )}
       </ScrollView>
 
+      <View style={[st.podnozje, { paddingBottom: 6 + ivice.bottom }]} onLayout={e => setVisinaDna(e.nativeEvent.layout.height)}>
+        <Verzija />
+      </View>
+
       {ponisti && (
-        <View style={[st.ponisti, { bottom: 100 + ivice.bottom }]} accessibilityLiveRegion="polite">
+        <View style={[st.ponisti, { bottom: 92 + visinaDna }]} accessibilityLiveRegion="polite">
           <Text style={st.ponistiTekst}>{ponisti.tekst}</Text>
           <Pressable accessibilityRole="button" style={st.ponistiDugme} onPress={() => { ponisti.vrati(); setPonisti(null); }}>
             <Text style={st.ponistiDugmeTekst}>Poništi</Text>
@@ -298,7 +304,7 @@ export default function PocetnaScreen(p: Props) {
       )}
 
       {prikaz === 'beleske' && (
-        <View style={[st.dno, { bottom: 20 + ivice.bottom }]} pointerEvents="box-none">
+        <View style={[st.dno, { bottom: 12 + visinaDna }]} pointerEvents="box-none">
           <Pressable accessibilityRole="button" accessibilityLabel="Nova beleška ili šablon" onPress={() => setPanel({ vrsta: 'nova' })} style={({ pressed }) => [st.kucaj, pressed && { opacity: 0.7 }]}>
             <Ikona naziv="olovka" boja={B.akcenat} />
             <Text style={st.kucajTekst}>Novo</Text>
@@ -377,6 +383,7 @@ const st = stilovi(() => ({
   ponudaNaslov: { fontSize: 17, lineHeight: 23, fontWeight: '700', color: B.tekst },
   ponudaDugmad: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
   obavestenjeTekst: { fontSize: 15, lineHeight: 21, color: B.tekst },
+  podnozje: { paddingTop: 6, paddingHorizontal: 12, backgroundColor: B.podloga, borderTopWidth: 1, borderTopColor: B.linija },
   dno: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12 },
   kucajTekst: { color: B.akcenat, fontSize: 17, fontWeight: '700' },
   kucaj: { height: 56, borderRadius: 28, paddingHorizontal: 20, flexDirection: 'row', gap: 8, backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija, alignItems: 'center', justifyContent: 'center', ...senka },

@@ -17,6 +17,7 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 6. [x] Podešavanja: svetla i tamna tema, deset pozadina, veličina teksta, prikaz i redosled beleški, pauza i vrsta snimanja, vremena podsetnika (1.0.20)
 7. [x] Jasan pregled besplatnog i pretplate za korisnika i administratora, predstavljanje pretplate u besplatnoj verziji (1.0.21)
 8. [x] Pet besplatnih snimanja posla i termina, zatim uz pretplatu (1.0.22), broj proba menja super admin; „Napravi novo“ i zapisnik na početnom ekranu
+9. [x] Verzija u dnu i dugme „Dostupno ažuriranje“ (1.0.23)
 6. [ ] Provera na pravom telefonu; Android build tek na zahtev
 
 ## Podsetnici
@@ -50,3 +51,7 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 - Ponuda na početnom ekranu izlazi tek od 5 beležaka, nikad uz važeću pretplatu, a „Ne sada“ je sklanja na 30 dana. Bez iskačućih prozora.
 - Aplikacija ne pominje kako i gde se plaća. Google Play ima posebna pravila za plaćanje digitalnih usluga, pa to prvo treba odlučiti.
 - Snimanje posla i termina i diktiranje stavki u poslu: broj proba menja super admin (Podešavanja ili Administracija, tabela `podesavanja_aplikacije`, početno 5), pa uz pretplatu. Proba se troši kad se snimak sačuva, jedan posao troši najviše jednu. Broji se na uređaju, pa nova instalacija počinje iznova. Kucanje i sve ranije napravljeno ostaju otključani.
+
+## Ažuriranje
+
+Pri pokretanju i pri povratku u aplikaciju (najviše jednom na sat) Android pita Google Play (Play In-App Updates, `expo-in-app-updates`), a web poredi ime paketa na sajtu sa učitanim. Dugme na Androidu otvara stranicu na Google Play-u, a na webu ponovo učitava stranicu. Provera radi samo kad je aplikacija instalirana sa Google Play-a.

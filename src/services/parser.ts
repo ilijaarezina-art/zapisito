@@ -49,6 +49,53 @@ function skratiZaSablone(tekst: string): string {
     .replace(/(^|[\s\d])evr(?:a|i|o)(?![a-zšđčćž])/gi, '$1evra');
 }
 
+const SLOVO = 'a-zšđčćž';
+/** Cele reči: \\b u JavaScript-u ne poznaje naša slova. */
+const reci = (izraz: string, z = 'i') => new RegExp(`(?<![${SLOVO}0-9])(?:${izraz})(?![${SLOVO}0-9])`, z);
+
+const DAN = 'danas|sutra|prekosutra|(?:u\\s+)?(?:nedelj[aue]|ponedeljak|utorak|sred[aue]|četvrtak|petak|subot[aue])';
+const DEO_DANA = 'ujutr[uo]|popodne|posle\\s+podne|uveče|večeras';
+// Reči koje u rečenici o terminu stoje uz ime ili umesto njega
+const NIJE_IME = reci(`${DAN}|${DEO_DANA}|jutro|veče|noć|podne|sledeć[a-z]*|mene|meni|mi|me|njega|nas|vas|posla|posao|rad|radovi|majstora|kuće|kuce|stana|radnje|prodavnice|nabavku|materijal|treba|imam|dolazi|dolazim|idem|zove|zovi|pozvati|pozovi|podseti|podsetnik|broj|telefon|tel|mob|adresa|ulica|grad|servis|popravka|montaža|ugradnja|zamena|pregled|sastanak|dogovor|isporuka|[a-zšđčćž]+nje`);
+const NAJAVA = /^(?:zakaži|zakazi|zakazati|zakazano|zakazan|termin)(?![a-zšđčćž])[\s,:]*/i;
+
+/**
+ * Ime sa početka teksta. Prezime se uzima samo ako je napisano velikim slovom
+ * (tako ga daje prepoznavanje govora) ili se završava na -ić, da "Marko servis" ne postane ime.
+ */
+function imeSaPocetka(tekst: string): string {
+  const [prva = '', druga = ''] = tekst.trim().split(/\s+/);
+  const cista = prva.replace(/[,.;:]+$/, '');
+  if (!/^[a-zšđčćž]{3,}$/i.test(cista) || NIJE_IME.test(cista)) return '';
+  const prezime = druga.replace(/[,.;:]+$/, '');
+  const ima = cista === prva && /^[a-zšđčćž]{3,}$/i.test(prezime) && !NIJE_IME.test(prezime)
+    && (/^[A-ZŠĐČĆŽ]/.test(prezime) || /ić(?:a|u|em)?$/.test(prezime));
+  return [cista, ...(ima ? [prezime] : [])].map(x => x.charAt(0).toUpperCase() + x.slice(1)).join(' ');
+}
+
+/** "u Smederevu", "na adresi Knez Mihailova 12". Bez velikog slova i broja ("u kupatilu") računa se samo uz reč adresa. */
+function lokacijaIz(opis: string): string {
+  const m = reci('na\\s+adresi|adresa|ulica|grad|u|na').exec(opis);
+  if (!m) return '';
+  const mesto = opis.slice(m.index + m[0].length).split(/[,;\n]|\.\s/)[0].replace(/^[\s:]+|[\s.]+$/g, '');
+  if (mesto.length < 3 || !(/^adresa|adresi$|^ulica/i.test(m[0]) || /^[A-ZŠĐČĆŽ]|\d$/.test(mesto))) return '';
+  // Posle imena mesta može da ide opis posla: "u Smederevu servis bojlera"
+  const deo = /^((?:[A-ZŠĐČĆŽ0-9]\S*\s*)+)/.exec(mesto)?.[1].trim();
+  return (deo && !/\d$/.test(mesto) ? deo : mesto).replace(/^./, x => x.toUpperCase());
+}
+
+/** Opis termina bez onoga što već stoji u svojim poljima. Ono što nije prepoznato ostaje. */
+function opisTermina(tekst: string, ime: string, telefon: string, imaDan: boolean, imaVreme: boolean, imaDeoDana: boolean): string {
+  let o = tekst.trim().replace(NAJAVA, '');
+  if (telefon) o = o.replace(telefon, ' ').replace(reci('(?:broj\\s+)?(?:telefona?|tel)|broj'), ' ');
+  if (ime) o = o.replace(reci(`(?:(?:kod|za|klijent|kupac|investitor)\\s+)?${ime}`), ' ');
+  if (imaDan) o = o.replace(new RegExp(`(?<!sledeć[aeiu]g?\\s)${reci(DAN).source}`, 'i'), ' ');
+  if (imaVreme) o = o.replace(/(?<![a-zšđčćž0-9])u\s+\d{1,2}(?:[:.]\d{2})?(?!\d)(?:\s*(?:h|sati|sata|sat|časova|časa)(?![a-zšđčćž]))?/i, ' ');
+  if (imaDeoDana) o = o.replace(reci(DEO_DANA), ' ');
+  o = o.replace(/\s+([,.;:])/g, '$1').replace(/([,;:])(?:\s*[,;:.])+/g, '$1').replace(/\s+/g, ' ').replace(/^[\s,.;:]+|[\s,;:]+$/g, '');
+  return o.charAt(0).toUpperCase() + o.slice(1);
+}
+
 /**
  * Pametni parser prilagođen za 3 vrste zabeleški:
  * 1. 'posao' - specifikacija materijala i radova (tabela: Br, Opis, Jed. mere, Količina, Jed. cena, Ukupno, PDV)
@@ -87,25 +134,11 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   }
 
   // 2. DETEKCIJA KLIJENTA ("kod Marka", "za Nikolu", "klijent Petar Petrović", "kupac...")
-  const klijentMatch = t.match(/(?:kod|za|klijent|kupac|investitor)\s+([a-zšđčćž]+(?:\s+[a-zšđčćž]+)?)/i);
-  if (klijentMatch && klijentMatch[1]) {
-    const ime = klijentMatch[1].trim();
-    if (!['mene', 'njega', 'nas', 'vas', 'posla', 'majstora', 'kuce', 'stana', 'radnje', 'prodavnice', 'nabavku', 'materijal'].includes(ime.toLowerCase())) {
-      rez.klijent_ime = ime.split(' ').map(rec => rec.charAt(0).toUpperCase() + rec.slice(1)).join(' ');
-    }
-  }
+  const uzKlijenta = reci('kod|za|klijent|kupac|investitor').exec(tekst);
+  if (uzKlijenta) rez.klijent_ime = imeSaPocetka(tekst.slice(uzKlijenta.index + uzKlijenta[0].length));
 
-  // Ako nije nađeno "kod..." a jeste kontekst 'zakazano', često prve reči budu ime i prezime
-  if (!rez.klijent_ime && tipKonteksta === 'zakazano') {
-    const prveDveReci = tekst.trim().split(/[\s,]+/);
-    if (prveDveReci.length >= 2) {
-      const prva = prveDveReci[0].replace(/[^a-zA-ZšđčćžŠĐČĆŽ]/g, '');
-      const druga = prveDveReci[1].replace(/[^a-zA-ZšđčćžŠĐČĆŽ]/g, '');
-      if (prva.length > 2 && druga.length > 2 && !['sutra', 'danas', 'zakazi', 'zakazano', 'treba', 'posao', 'rad'].includes(prva.toLowerCase())) {
-        rez.klijent_ime = `${prva.charAt(0).toUpperCase() + prva.slice(1)} ${druga.charAt(0).toUpperCase() + druga.slice(1)}`;
-      }
-    }
-  }
+  // Ako nije nađeno "kod..." a jeste kontekst 'zakazano', na početku je često ime
+  if (!rez.klijent_ime && tipKonteksta === 'zakazano') rez.klijent_ime = imeSaPocetka(tekst.trim().replace(NAJAVA, ''));
 
   // 3. DETEKCIJA LOKACIJE / ADRESE ("u Smederevu", "na adresi Knez Mihailova 12", "ulica...", "grad...")
   const lokMatch = t.match(/(?:u|na|adresa|ulica|grad)\s+([a-zšđčćž0-9\s]+?)(?:,\s*|\s+(?:sutra|danas|u\s+\d|broj|telefon|tel|cena|rok|$))/i);
@@ -119,6 +152,8 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   // 4. DETEKCIJA DATUMA I TERMINA
   const sada = new Date();
   let ciljaniDatum: Date | null = null;
+  let imaVreme = false;
+  const imaDeoDana = /ujutr[uo]|popodne|posle\s+podne|uveče/.test(t);
   if (t.includes('danas')) {
     ciljaniDatum = new Date(sada);
   } else if (t.includes('prekosutra')) { // pre "sutra", jer ga sadrži
@@ -145,14 +180,18 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   if (ciljaniDatum) {
     const satiMatch = t.match(/(?:^|\s)u\s+(\d{1,2})(?:[:.](\d{2}))?(?!\d)/i);
     if (satiMatch) {
-      const sati = parseInt(satiMatch[1], 10);
+      let sati = parseInt(satiMatch[1], 10);
+      if (sati > 0 && sati < 12 && /popodne|posle\s+podne|uveče/.test(t)) sati += 12; // "u 5 popodne"
       if (sati >= 0 && sati <= 23) {
         ciljaniDatum.setHours(sati, Math.min(59, +(satiMatch[2] || 0)), 0, 0);
+        imaVreme = true;
       }
-    } else if (t.includes('ujutru')) {
+    } else if (/ujutr[uo]/.test(t)) {
       ciljaniDatum.setHours(9, 0, 0, 0);
-    } else if (t.includes('popodne')) {
+    } else if (/popodne|posle\s+podne/.test(t)) {
       ciljaniDatum.setHours(17, 0, 0, 0);
+    } else if (t.includes('uveče')) {
+      ciljaniDatum.setHours(20, 0, 0, 0);
     }
     rez.rok_datum = ciljaniDatum.toISOString();
   }
@@ -362,13 +401,11 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   // TAB 3: ZAKAZANI POSLOVI (Radni nalozi, klijent, adresa, termin)
   // -------------------------------------------------------------
   if (tipKonteksta === 'zakazano') {
+    const opis = (ime: string) => opisTermina(tekst, ime, telMatch?.[0] || '', !!ciljaniDatum, imaVreme, !!ciljaniDatum && imaDeoDana);
+    if (!rez.klijent_ime) rez.klijent_ime = imeSaPocetka(opis('').replace(/^za\s+/i, '')); // "sutra u 9 Marko donosi ploče"
     rez.naslov = rez.klijent_ime ? `Termin: ${rez.klijent_ime}` : 'Zakazan radni nalog';
-    // Čistimo opis zadatka od imena i telefona ako su već izdvojeni
-    let cistOpis = tekst;
-    if (rez.klijent_telefon) cistOpis = cistOpis.replace(rez.klijent_telefon, '');
-    if (rez.klijent_ime) cistOpis = cistOpis.replace(new RegExp(rez.klijent_ime, 'gi'), '');
-    cistOpis = cistOpis.replace(/^(?:zakazi|zakazano|termin|posao|rad)\s+/i, '').trim();
-    rez.opis_zadatka = cistOpis || 'Zakazan posao kod klijenta';
+    rez.opis_zadatka = opis(rez.klijent_ime);
+    rez.lokacija = lokacijaIz(rez.opis_zadatka);
     return rez;
   }
 
