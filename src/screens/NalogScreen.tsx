@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { izaberiFajl, sacuvajFajl } from '../services/datoteke';
 import { izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
@@ -145,6 +145,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
               </View>
             </>
           )}
+          <Dugme tekst="Politika privatnosti" vrsta="sporedno" onPress={() => Linking.openURL('https://bookmymusic.rs/zapisito/privatnost.html')} />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

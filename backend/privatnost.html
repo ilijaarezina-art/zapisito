@@ -1,87 +1,62 @@
 <!DOCTYPE html>
-<html lang="sr">
+<html lang="sr-Latn">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Politika privatnosti - ZapišiTo</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            line-height: 1.6;
-            color: #e2e8f0;
-            background-color: #0f172a;
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 30px 20px;
-        }
-        h1 {
-            color: #38bdf8;
-            border-bottom: 2px solid #334155;
-            padding-bottom: 12px;
-        }
-        h2 {
-            color: #60a5fa;
-            margin-top: 28px;
-        }
-        p, li {
-            color: #cbd5e1;
-            font-size: 15px;
-        }
-        .highlight {
-            background-color: #1e293b;
-            border-left: 4px solid #38bdf8;
-            padding: 14px 18px;
-            margin: 18px 0;
-            border-radius: 4px;
-        }
-        footer {
-            margin-top: 40px;
-            padding-top: 20px;
-            border-top: 1px solid #334155;
-            font-size: 13px;
-            color: #94a3b8;
-            text-align: center;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Politika privatnosti - ZapišiTo</title>
+<style>
+body { font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 17px; line-height: 1.6; color: #14211C; background: #F4F6F5; max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 28px; line-height: 1.25; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 36px 0 8px; }
+p, ul { margin: 0 0 12px; }
+ul { padding-left: 22px; }
+li { margin-bottom: 8px; }
+a { color: #047857; }
+.datum { color: #52605A; }
+</style>
 </head>
 <body>
+<h1>Politika privatnosti aplikacije ZapišiTo</h1>
+<p class="datum">Poslednja izmena: 23. decembar 2026.</p>
 
-    <h1>Politika privatnosti za aplikaciju ZapišiTo</h1>
-    <p><strong>Poslednje ažuriranje:</strong> Oktobar 2026. godine</p>
+<p>ZapišiTo je beležnica u koju se piše glasom ili tastaturom. Radi bez naloga, a beleške se čuvaju na vašem uređaju. Na naš server stižu samo ako napravite nalog i imate pretplatu koja uključuje čuvanje na serveru.</p>
 
-    <div class="highlight">
-        <p>Aplikacija <strong>ZapišiTo</strong> razvijena je sa primarnim ciljem da majstorima i zanatlijama olakša vođenje poslova, evidenciju klijenata, predračuna i terenskih zabeleški glasom. Privatnost i sigurnost vaših podataka su nam na prvom mestu.</p>
-    </div>
+<h2>Šta se čuva na vašem uređaju</h2>
+<p>Sve što zapišete: tekst beležaka, stavke, cene, podaci o klijentima i terminima koje sami unesete, podsetnici i oznake. Ako koristite ZapišiTo u pregledaču, ti podaci su u memoriji tog pregledača. Brišu se kada obrišete beleške, podatke aplikacije ili samu aplikaciju.</p>
 
-    <h2>1. Dozvole i pristup hardveru</h2>
-    <p>Aplikacija zahteva minimalan skup dozvola potrebnih za njen rad:</p>
-    <ul>
-        <li><strong>Mikrofon (RECORD_AUDIO):</strong> Koristi se isključivo u trenutku kada korisnik pritisne taster mikrofona za unos glasovne zabeleške ili diktiranje podataka o klijentu i poslu. Audio zapis se u realnom vremenu pretvara u tekst putem standardnih mehanizama za prepoznavanje govora. Zvučni zapisi se <em>ne snimaju na servere radi prisluškivanja niti se prodaju</em> trećim licima.</li>
-        <li><strong>Internet (INTERNET):</strong> Koristi se za komunikaciju sa bazom podataka radi sinhronizacije naloga i radnih naloga, kao i za generisanje i deljenje PDF predračuna.</li>
-    </ul>
+<h2>Šta se čuva na serveru</h2>
+<ul>
+<li><strong>Nalog:</strong> korisničko ime, lozinka u obliku iz kog ne može da se pročita, i ime, telefon i email ako ih upišete.</li>
+<li><strong>Pretplata:</strong> do kada važi i kada se aplikacija poslednji put povezala sa serverom. Podatke o platnim karticama ne prikupljamo.</li>
+<li><strong>Beleške:</strong> uz pretplatu se šalju nove beleške i njihove izmene, da biste ih imali na svim svojim uređajima. Ako pretplata istekne, nove beleške ostaju samo na uređaju, a izmene onih koje su već na serveru i dalje se šalju dok ste prijavljeni.</li>
+<li><strong>Prijave:</strong> podatak da ste prijavljeni važi najviše godinu dana. Posle pogrešne lozinke kratko se pamti šifrovan otisak korisničkog imena i internet adrese, radi zaštite od pogađanja lozinke.</li>
+</ul>
+<p>Veza sa serverom je šifrovana (HTTPS).</p>
 
-    <h2>2. Prikupljanje i skladištenje podataka</h2>
-    <p>Podaci koje unosite (ime klijenta, broj telefona, adresa, stavke posla, cene i avansi) skladište se na sigurnom serveru i u lokalnoj memoriji vašeg uređaja isključivo u svrhu vašeg poslovanja.</p>
-    <ul>
-        <li>Ne prikupljamo vaše lične podatke bez vašeg znanja.</li>
-        <li>Ne delimo vaše unose sa oglašivačima ili trećim stranama.</li>
-    </ul>
+<h2>Glas</h2>
+<p>Mikrofon radi samo dok snimate. ZapišiTo ne čuva zvuk i ne šalje ga na svoj server. Govor u tekst pretvara usluga vašeg telefona ili pregledača, najčešće Google. Ona zvuk može da obradi na svojim serverima, prema svojim pravilima privatnosti. Mi dobijamo samo tekst.</p>
 
-    <h2>3. PDF izveštaji i deljenje</h2>
-    <p>Kada koristite opciju generisanja ponude/predračuna (PDF), fajl se generiše direktno na vašem uređaju i deli isključivo po vašem izboru (putem aplikacija kao što su WhatsApp, Viber, Email ili štampač).</p>
+<h2>Dozvole na telefonu</h2>
+<ul>
+<li><strong>Mikrofon:</strong> za zapisivanje glasom.</li>
+<li><strong>Obaveštenja i tačni alarmi:</strong> za podsetnike koje sami postavite. Zakazuju se na telefonu.</li>
+<li><strong>Internet:</strong> za prijavu, čuvanje na serveru i prepoznavanje govora.</li>
+</ul>
 
-    <h2>4. Bezbednost podataka</h2>
-    <p>Primenjujemo savremene tehničke mere zaštite kako bismo osigurali poverljivost vaših poslovnih zabeleški i sprečili neovlašćen pristup.</p>
+<h2>Deljenje podataka</h2>
+<p>Podatke ne prodajemo i ne koristimo za oglase. U aplikaciji nema reklama ni praćenja. Poruku, PDF, izvoz ili rezervnu kopiju deli samo onaj ko ih napravi, tamo gde sam izabere. Rezervna kopija nije zaštićena lozinkom, pa je čuvajte na sigurnom mestu.</p>
+<p>Ako u beleške upisujete podatke svojih klijenata, vi odlučujete koje podatke čuvate i koliko dugo.</p>
 
-    <h2>5. Prava korisnika i brisanje podataka</h2>
-    <p>Imate puno pravo da u svakom trenutku pregledate, izmenite ili obrišete bilo koji posao, nalog ili unete podatke direktno unutar same aplikacije.</p>
+<h2>Brisanje podataka</h2>
+<ul>
+<li><strong>Beleška:</strong> obrisana beleška je 30 dana u korpi, a zatim se trajno briše. Možete je i odmah obrisati zauvek. Na serveru tada ostaje samo njena nasumična oznaka, bez sadržaja, da je drugi uređaj ne bi vratio.</li>
+<li><strong>Nalog:</strong> u aplikaciji otvorite <em>Nalog i čuvanje</em>, pa <em>Obriši nalog</em>. Isto možete i bez telefona, na <a href="https://bookmymusic.rs/zapisito/">bookmymusic.rs/zapisito</a>. Nalog, pretplata i sve beleške se odmah brišu iz baze na serveru. Beleške na vašem uređaju ostaju dok ih sami ne obrišete.</li>
+</ul>
 
-    <h2>6. Kontakt</h2>
-    <p>Za sva pitanja u vezi sa politikom privatnosti ili radom aplikacije ZapišiTo možete nas kontaktirati putem email adrese ili sajta podrške.</p>
+<h2>Vaša prava</h2>
+<p>Svoje podatke možete da vidite, ispravite, izvezete i obrišete u samoj aplikaciji. Imate i pravo na pritužbu Povereniku za informacije od javnog značaja i zaštitu podataka o ličnosti.</p>
 
-    <footer>
-        <p>&copy; 2026 ZapišiTo. Sva prava zadržana.</p>
-    </footer>
-
+<h2>Kontakt</h2>
+<p>Za pitanja o privatnosti pišite nam na adresu za kontakt sa stranice aplikacije u prodavnici Google Play.</p>
 </body>
 </html>

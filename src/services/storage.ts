@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { BeleskeBaza } from './beleskeBaza';
 import { novaStavka, stavkeIzTeksta, tekstIzStavki } from './pregled';
-import { Brisanje, pretplataVazi, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
+import { Brisanje, OdgovorSync, pretplataVazi, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
+import { isto, saOznakama, slika, Slika, spoji } from './spajanje';
 import { parsirajTekst } from './parser';
 import type { Podsetnik } from './podsetnikLogika';
 
@@ -63,6 +64,12 @@ export interface LokalniPodsetnik {
   vlasnik_id?: number | null;
   /** Vreme poslednje izmene na ovom uređaju. */
   izmenjeno?: string;
+  /** Verzija na serveru od koje je ova kopija krenula. */
+  verzija?: number;
+  /** Sadržaj te verzije, dok na ovom uređaju ima neposlatih izmena. */
+  osnova?: Slika;
+  /** Vraćena iz rezervne kopije i još nije upoređena sa serverom. */
+  izKopije?: boolean;
 }
 
 export interface Nacrt {
@@ -117,6 +124,26 @@ function redom<T>(rad: () => Promise<T>): Promise<T> {
   return rez;
 }
 
+const noviUuid = () => 'local_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
+
+/** Svaka izmena na ovom uređaju. Pamti od čega se krenulo, da bi mogla da se spoji sa izmenom sa drugog. */
+const izmenjena = (b: LokalniPodsetnik, izmene: Partial<LokalniPodsetnik>): LokalniPodsetnik => ({
+  ...b,
+  ...izmene,
+  // Ekran može da drži stariju kopiju, a ova polja vodi sinhronizacija
+  uuid_lokalni: b.uuid_lokalni,
+  server_id: b.server_id,
+  vlasnik_id: b.vlasnik_id,
+  verzija: b.verzija,
+  osnova: b.is_synced ? slika(b) : b.osnova,
+  izKopije: undefined,
+  is_synced: false,
+  izmenjeno: new Date().toISOString()
+});
+
+/** Beleške otvorene na ekranu: sinhronizacija ih ne menja dok se ne zatvore. */
+const otvorene = new Map<string, number>();
+
 const sveSaTelefona = () => BeleskeBaza.sve(stareBeleske);
 
 async function aktivniVlasnik(): Promise<number | null> {
@@ -138,7 +165,7 @@ export const StorageService = {
       const sada = new Date().toISOString();
       const nova: LokalniPodsetnik = {
         ...podsetnik,
-        uuid_lokalni: 'local_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9),
+        uuid_lokalni: noviUuid(),
         vlasnik_id: (await this.getKorisnik())?.id ?? null,
         is_synced: false,
         kreirano_na_uredjaju: sada,
@@ -158,23 +185,23 @@ export const StorageService = {
     return redom(async () => {
       const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
       if (!b) return;
-      const nova = {
-        ...b,
-        ...updates,
-        // Ekran može da drži stariju kopiju, a ova polja vodi sinhronizacija
-        uuid_lokalni: b.uuid_lokalni,
-        server_id: b.server_id,
-        vlasnik_id: b.vlasnik_id,
-        is_synced: false,
-        izmenjeno: new Date().toISOString()
-      };
-      await BeleskeBaza.upisi([nova], stareBeleske);
+      await BeleskeBaza.upisi([izmenjena(b, updates)], stareBeleske);
     });
   },
 
   async getPodsetnik(uuid: string): Promise<LokalniPodsetnik | null> {
     await red; // sačekaj upise koji su već krenuli
-    return (await sveSaTelefona()).find(b => b.uuid_lokalni === uuid) || null;
+    const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
+    return b ? { ...b, stavke: b.stavke && saOznakama(b.stavke) } : null;
+  },
+
+  /** Vraća funkciju koja se poziva kad je ekran zatvoren i poslednja izmena upisana. */
+  otvori(uuid: string): () => void {
+    otvorene.set(uuid, (otvorene.get(uuid) || 0) + 1);
+    return () => {
+      const n = (otvorene.get(uuid) || 1) - 1;
+      if (n) otvorene.set(uuid, n); else otvorene.delete(uuid);
+    };
   },
 
   async napraviBelesku(tekst: string): Promise<LokalniPodsetnik> {
@@ -205,7 +232,7 @@ export const StorageService = {
       const ima = new Set((await sveSaTelefona()).map(b => b.uuid_lokalni));
       const vlasnik_id = (await this.getKorisnik())?.id ?? null;
       const nove = beleske.filter(b => !ima.has(b.uuid_lokalni) && ima.add(b.uuid_lokalni))
-        .map(b => ({ ...b, vlasnik_id, is_synced: false, izmenjeno: new Date().toISOString() }));
+        .map(b => ({ ...b, vlasnik_id, is_synced: false, izKopije: true, izmenjeno: new Date().toISOString() }));
       if (!nove.length) return 0;
       await BeleskeBaza.upisi(nove, stareBeleske);
       // Vraćena beleška više ne čeka brisanje na serveru
@@ -221,14 +248,11 @@ export const StorageService = {
     return redom(async () => {
       const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
       if (!b) return;
-      await BeleskeBaza.upisi([{
-        ...b,
+      await BeleskeBaza.upisi([izmenjena(b, {
         meta: { ...b.meta, ...izmene },
         // Stara aplikacija zna samo za "završeno"
-        je_zavrseno: izmene.arhivirana ?? b.je_zavrseno,
-        is_synced: false,
-        izmenjeno: new Date().toISOString()
-      }], stareBeleske);
+        je_zavrseno: izmene.arhivirana ?? b.je_zavrseno
+      })], stareBeleske);
     });
   },
 
@@ -236,10 +260,8 @@ export const StorageService = {
     return redom(async () => {
       const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
       if (!b) return false;
-      const stavke = [...(b.stavke || []).filter(s => s.opis.trim()), ...(b.tip_zabelezke === 'nabavka' ? stavkeNabavke(tekst) : stavkeIzTeksta(tekst))];
-      await BeleskeBaza.upisi([{
-        ...b, stavke, sirovi_tekst: tekstIzStavki(stavke), is_synced: false, izmenjeno: new Date().toISOString()
-      }], stareBeleske);
+      const stavke = [...saOznakama(b.stavke).filter(s => s.opis.trim()), ...(b.tip_zabelezke === 'nabavka' ? stavkeNabavke(tekst) : stavkeIzTeksta(tekst))];
+      await BeleskeBaza.upisi([izmenjena(b, { stavke: saOznakama(stavke), sirovi_tekst: tekstIzStavki(stavke) })], stareBeleske);
       return true;
     });
   },
@@ -250,7 +272,7 @@ export const StorageService = {
       if (b?.vlasnik_id != null) {
         // Pamti se dok server ne potvrdi, da se beleška ne bi vratila sa servera
         const brisanja = await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, []);
-        brisanja.push({ uuid, vlasnik_id: b.vlasnik_id });
+        brisanja.push({ uuid, vlasnik_id: b.vlasnik_id, verzija: b.verzija });
         await AsyncStorage.setItem(STORAGE_KEYS.BRISANJA, JSON.stringify(brisanja));
       }
       await BeleskeBaza.obrisi([uuid], stareBeleske);
@@ -273,11 +295,13 @@ export const StorageService = {
     });
   },
 
-  async primeniSinhronizaciju(odgovor: any, poslato: Map<string, string | undefined>, potvrdjenaBrisanja: Brisanje[], korisnikId: number): Promise<void> {
+  async primeniSinhronizaciju(odgovor: OdgovorSync, poslato: Map<string, LokalniPodsetnik>, potvrdjenaBrisanja: Brisanje[], korisnikId: number): Promise<{ spojeno: number; kopija: number }> {
     return redom(async () => {
       const brisanja = [...potvrdjenaBrisanja, ...(await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, []))];
-      const izmenjene = primeniOdgovor(await sveSaTelefona(), odgovor, poslato, brisanja, korisnikId);
-      if (izmenjene.length) await BeleskeBaza.upisi(izmenjene, stareBeleske);
+      const r = primeniOdgovor(await sveSaTelefona(), odgovor, poslato, brisanja, korisnikId, { slika, isto, spoji }, new Set(otvorene.keys()), noviUuid);
+      if (r.upisi.length) await BeleskeBaza.upisi(r.upisi, stareBeleske);
+      if (r.obrisi.length) await BeleskeBaza.obrisi(r.obrisi, stareBeleske);
+      return r;
     });
   },
 
@@ -324,7 +348,7 @@ export const StorageService = {
     return redom(async () => {
       const njegove = (await sveSaTelefona()).filter(b => b.vlasnik_id === korisnikId);
       await BeleskeBaza.upisi(
-        njegove.map(b => ({ ...b, vlasnik_id: null, server_id: undefined, is_synced: false })),
+        njegove.map(b => ({ ...b, vlasnik_id: null, server_id: undefined, verzija: undefined, osnova: undefined, is_synced: false })),
         stareBeleske
       );
     });

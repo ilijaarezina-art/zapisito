@@ -13,6 +13,20 @@ function osigurajKolonePodsetnici($pdo) {
     if ($osigurano) return;
     $osigurano = true;
 
+    // Poslednja dodata kolona postoji: baza je spremna, bez ALTER-a pri svakoj sinhronizaciji
+    try {
+        $pdo->query("SELECT nova_app FROM podsetnici LIMIT 1");
+        return;
+    } catch (\Exception $e) {}
+
+    // Trajno obrisane beleške: ostaju samo oznaka i verzija, da ih drugi uređaj ne vrati
+    $pdo->exec("CREATE TABLE IF NOT EXISTS obrisane (
+        uuid_lokalni VARCHAR(64) NOT NULL PRIMARY KEY,
+        korisnik_id INT UNSIGNED NOT NULL,
+        verzija INT UNSIGNED NOT NULL DEFAULT 1,
+        vreme DATETIME NOT NULL
+    )");
+
     $kolone = [
         'naslov' => "ALTER TABLE `podsetnici` ADD COLUMN `naslov` VARCHAR(255) NULL AFTER `sirovi_tekst`",
         'tip_zabelezke' => "ALTER TABLE `podsetnici` ADD COLUMN `tip_zabelezke` VARCHAR(50) NULL DEFAULT 'posao' AFTER `naslov`",
@@ -37,9 +51,25 @@ function osigurajKolonePodsetnici($pdo) {
     try {
         $pdo->exec("ALTER TABLE `podsetnici` MODIFY COLUMN `sirovi_tekst` TEXT NOT NULL");
     } catch (\Exception $e) {}
-    try {
-        $pdo->exec("ALTER TABLE `podsetnici` MODIFY COLUMN `opis_zadatka` TEXT NULL");
-    } catch (\Exception $e) {}
+    // Duži tekst ili veći iznos ne sme da zaustavi slanje, a oznaka da je baza spremna ide poslednja
+    foreach ([
+        "MODIFY COLUMN `opis_zadatka` TEXT NULL",
+        "MODIFY COLUMN `sirovi_tekst` MEDIUMTEXT NOT NULL",
+        "MODIFY COLUMN `naslov` TEXT NULL",
+        "MODIFY COLUMN `klijent_ime` TEXT NULL",
+        "MODIFY COLUMN `klijent_telefon` VARCHAR(255) NULL",
+        "MODIFY COLUMN `lokacija` TEXT NULL",
+        "MODIFY COLUMN `iznos` DECIMAL(14,2) NULL DEFAULT 0.00",
+        "MODIFY COLUMN `pdv_iznos` DECIMAL(14,2) NULL DEFAULT 0.00",
+        "MODIFY COLUMN `ukupno_sa_pdv` DECIMAL(14,2) NULL DEFAULT 0.00",
+        "MODIFY COLUMN `kapara_iznos` DECIMAL(14,2) NULL DEFAULT 0.00",
+        "ADD COLUMN `verzija` INT UNSIGNED NOT NULL DEFAULT 1",
+        "ADD COLUMN `nova_app` TINYINT(1) NOT NULL DEFAULT 0"
+    ] as $izmena) {
+        try {
+            $pdo->exec("ALTER TABLE `podsetnici` $izmena");
+        } catch (\Exception $e) {}
+    }
 }
 
 // ========================================================
@@ -349,6 +379,8 @@ switch ($action) {
         $userId = (int)$user['id'];
         $lokalniUnosi = $input['lokalni_unosi'] ?? [];
         $novaAplikacija = (int)($input['verzija_api'] ?? 1) >= 2;
+        // Od verzije 3 aplikacija zna broj verzije beleške, pa server ne prihvata izmenu zastarele kopije
+        $pratiVerzije = (int)($input['verzija_api'] ?? 1) >= 3;
 
         $sada = new DateTime();
         $istek = $user['token_expires_at'] ? new DateTime($user['token_expires_at']) : null;
@@ -360,20 +392,40 @@ switch ($action) {
         foreach ($lokalniUnosi as $unos) {
             $uuid = trim($unos['uuid_lokalni'] ?? '');
             if (!$uuid) continue;
+            try {
 
-            $chk = $pdo->prepare("SELECT id, korisnik_id FROM podsetnici WHERE uuid_lokalni = ?");
+            $chk = $pdo->prepare("SELECT id, korisnik_id, verzija, nova_app FROM podsetnici WHERE uuid_lokalni = ?");
             $chk->execute([$uuid]);
             $postoji = $chk->fetch();
             if ($postoji && (int)$postoji['korisnik_id'] !== $userId) {
                 continue; // Tuđa beleška se nikad ne menja
             }
+            if ($postoji && !$pratiVerzije && $postoji['nova_app']) {
+                // Stara aplikacija šalje sve iznova i pregazila bi noviju izmenu
+                $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$postoji['id']];
+                continue;
+            }
+            if ($postoji && $pratiVerzije && (int)($unos['verzija'] ?? 0) !== (int)$postoji['verzija']) {
+                continue; // Menjana na drugom uređaju: telefon će spojiti obe izmene i poslati ponovo
+            }
+            $novaVerzija = $postoji ? (int)$postoji['verzija'] + 1 : 1;
+            if (!$postoji) {
+                $ob = $pdo->prepare("SELECT verzija FROM obrisane WHERE uuid_lokalni = ? AND korisnik_id = ?");
+                $ob->execute([$uuid, $userId]);
+                $obrisanaVerzija = $ob->fetchColumn();
+                if ($obrisanaVerzija !== false) {
+                    // Obrisanu vraća samo nova aplikacija, i to ako je na telefonu menjana, a nije u korpi
+                    if (!$pratiVerzije || !empty($unos['meta']['obrisana'])) continue;
+                    $novaVerzija = (int)$obrisanaVerzija + 1;
+                }
+            }
 
             $stavkeJson = !empty($unos['stavke']) ? json_encode($unos['stavke'], JSON_UNESCAPED_UNICODE) : null;
             $tipZabelezke = !empty($unos['tip_zabelezke']) ? $unos['tip_zabelezke'] : 'posao';
             $naslov = !empty($unos['naslov']) ? $unos['naslov'] : null;
-            if ($tipZabelezke === 'beleska') $naslov = (string)($unos['naslov'] ?? ''); // sme da bude prazan
+            if ($pratiVerzije || $tipZabelezke === 'beleska') $naslov = (string)($unos['naslov'] ?? ''); // sme da bude prazan
             // Boja, oznake, arhiva, korpa. Stara aplikacija ovo ne šalje, pa se tada ne menja.
-            $metaJson = isset($unos['meta']) && is_array($unos['meta']) ? json_encode((object)$unos['meta'], JSON_UNESCAPED_UNICODE) : null;
+            $metaJson = isset($unos['meta']) && is_array($unos['meta']) ? json_encode((object)$unos['meta'], JSON_UNESCAPED_UNICODE) : ($pratiVerzije ? '{}' : null);
             $obracunajPdv = !empty($unos['obracunaj_pdv']) ? 1 : 0;
             $pdvProcenat = isset($unos['pdv_procenat']) ? (float)$unos['pdv_procenat'] : 20.00;
             $pdvIznos = isset($unos['pdv_iznos']) ? (float)$unos['pdv_iznos'] : 0.00;
@@ -408,8 +460,10 @@ switch ($action) {
                     stavke = ?, 
                     meta = COALESCE(?, meta),
                     je_zavrseno = ?,
+                    verzija = verzija + 1,
+                    nova_app = ?,
                     sinhronizovano_u = NOW()
-                    WHERE uuid_lokalni = ?");
+                    WHERE uuid_lokalni = ? AND verzija = ?");
                 $upd->execute([
                     $naslov,
                     $tipZabelezke,
@@ -431,9 +485,12 @@ switch ($action) {
                     $stavkeJson,
                     $metaJson,
                     $jeZavrseno,
-                    $uuid
+                    $pratiVerzije ? 1 : 0,
+                    $uuid,
+                    (int)$postoji['verzija']
                 ]);
-                $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$postoji['id']];
+                if (!$upd->rowCount()) continue; // drugi uređaj je bio brži za trenutak
+                $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$postoji['id'], "verzija" => $novaVerzija];
                 continue;
             }
 
@@ -444,8 +501,8 @@ switch ($action) {
             }
 
             $ins = $pdo->prepare("INSERT INTO podsetnici 
-                (uuid_lokalni, korisnik_id, naslov, tip_zabelezke, sirovi_tekst, klijent_ime, klijent_telefon, lokacija, iznos, valuta, obracunaj_pdv, pdv_procenat, pdv_iznos, ukupno_sa_pdv, je_kapara, kapara_iznos, rok_datum, opis_zadatka, napomene, stavke, meta, je_zavrseno, kreirano_na_uredjaju) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                (uuid_lokalni, korisnik_id, naslov, tip_zabelezke, sirovi_tekst, klijent_ime, klijent_telefon, lokacija, iznos, valuta, obracunaj_pdv, pdv_procenat, pdv_iznos, ukupno_sa_pdv, je_kapara, kapara_iznos, rok_datum, opis_zadatka, napomene, stavke, meta, je_zavrseno, kreirano_na_uredjaju, verzija, nova_app) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $ins->execute([
                 $uuid,
                 $userId,
@@ -469,12 +526,20 @@ switch ($action) {
                 $stavkeJson,
                 $metaJson,
                 $jeZavrseno,
-                $kreiranoNaUredjaju
+                $kreiranoNaUredjaju,
+                $novaVerzija,
+                $pratiVerzije ? 1 : 0
             ]);
 
-            $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$pdo->lastInsertId()];
+            $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$pdo->lastInsertId(), "verzija" => $novaVerzija];
+            if ($novaVerzija > 1) $pdo->prepare("DELETE FROM obrisane WHERE uuid_lokalni = ?")->execute([$uuid]);
             if (!$pretplataAktivna) {
                 $iskorisceno++;
+            }
+
+            } catch (\Exception $e) {
+                // Jedna neispravna beleška ne sme da zaustavi slanje ostalih
+                error_log('ZapisiTo sync ' . $uuid . ': ' . $e->getMessage());
             }
         }
 
@@ -516,7 +581,7 @@ switch ($action) {
 
             // Pametna detekcija tipa ako je stara baza imala NULL
             $tip = $red['tip_zabelezke'] ?? '';
-            if (!$tip || $tip === 'posao') {
+            if (empty($red['nova_app']) && (!$tip || $tip === 'posao')) {
                 if (!empty($red['naslov']) && stripos($red['naslov'], 'nabavk') !== false) {
                     $tip = 'nabavka';
                 } elseif (!empty($red['sirovi_tekst']) && preg_match('/(jabuk|banan|kafa|hleb|mleko|krompir|sir|jaj|kupov|prodavnic)/ui', $red['sirovi_tekst'])) {
@@ -529,7 +594,7 @@ switch ($action) {
             }
 
             $naslov = $red['naslov'] ?? null;
-            if (!$naslov && $tip !== 'beleska') {
+            if (!$naslov && $tip !== 'beleska' && empty($red['nova_app'])) {
                 if ($tip === 'nabavka') {
                     $naslov = 'Nabavka namirnica';
                 } elseif ($tip === 'zakazano') {
@@ -548,6 +613,7 @@ switch ($action) {
             $formatiraniPodsetnici[] = [
                 "uuid_lokalni" => $red['uuid_lokalni'],
                 "server_id" => (int)$red['id'],
+                "verzija" => (int)$red['verzija'],
                 "naslov" => $naslov,
                 "tip_zabelezke" => $tip,
                 "sirovi_tekst" => $red['sirovi_tekst'] ?? '',
@@ -573,10 +639,14 @@ switch ($action) {
             ];
         }
 
+        $stObrisane = $pdo->prepare("SELECT uuid_lokalni FROM obrisane WHERE korisnik_id = ?");
+        $stObrisane->execute([$userId]);
+
         echo json_encode([
             "status" => "success",
             "snimljeni_uuid" => $snimljeni,
             "server_podsetnici" => $formatiraniPodsetnici,
+            "obrisane" => $stObrisane->fetchAll(PDO::FETCH_COLUMN),
             "licenca" => $licencaOdgovor
         ]);
         break;
@@ -717,6 +787,8 @@ switch ($action) {
         }
 
         // Briše korisnika, a zbog ON DELETE CASCADE u bazi automatski briše i sve njegove podsetnike
+        osigurajKolonePodsetnici($pdo);
+        $pdo->prepare("DELETE FROM obrisane WHERE korisnik_id = ?")->execute([$userId]);
         $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ?")->execute([$userId]);
         $del = $pdo->prepare("DELETE FROM korisnici WHERE id = ?");
         $del->execute([$userId]);
@@ -734,9 +806,23 @@ switch ($action) {
         $uuid = trim($input['uuid_lokalni'] ?? '');
         $userId = (int)zahtevajPrijavu($pdo, true)['id'];
 
-        if ($uuid) {
+        osigurajKolonePodsetnici($pdo);
+
+        $st = $pdo->prepare("SELECT verzija, meta FROM podsetnici WHERE uuid_lokalni = ? AND korisnik_id = ?");
+        $st->execute([$uuid, $userId]);
+        if ($red = $st->fetch()) {
+            $meta = json_decode($red['meta'] ?? '', true);
+            // Menjana na drugom uređaju posle poslednjeg susreta sa ovim, a nije u korpi: ne briše se
+            if (isset($input['verzija']) && (int)$input['verzija'] !== (int)$red['verzija'] && empty($meta['obrisana'])) {
+                echo json_encode(["status" => "success", "zadrzano" => true, "message" => "Beleška je menjana na drugom uređaju."]);
+                break;
+            }
+            $pdo->beginTransaction();
+            $pdo->prepare("REPLACE INTO obrisane (uuid_lokalni, korisnik_id, verzija, vreme) VALUES (?, ?, ?, ?)")
+                ->execute([$uuid, $userId, $red['verzija'], date('Y-m-d H:i:s')]);
             $pdo->prepare("DELETE FROM podsetnici WHERE uuid_lokalni = ? AND korisnik_id = ?")
                 ->execute([$uuid, $userId]);
+            $pdo->commit();
         }
 
         echo json_encode([

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import KarticaBeleske from '../components/KarticaBeleske';
 import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
@@ -50,6 +50,7 @@ export default function PocetnaScreen(p: Props) {
     const r = await SyncService.izvrsiSinhronizaciju();
     setPotrebnaPrijava(!!r.potrebnaPrijava);
     if (r.uspeh) await ucitaj();
+    if (r.kopija) Alert.alert('Sačuvane su obe verzije', 'Ista beleška je menjana na dva uređaja. Druga verzija je pored nje, sa oznakom „druga verzija“ u naslovu.');
   }, [ucitaj]);
 
   // Korpa se prazni sama, posle 30 dana

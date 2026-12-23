@@ -7,6 +7,8 @@ export interface RezultatSinhronizacije {
   poruka: string;
   /** Token je istekao ili je iz stare verzije: korisnik treba ponovo da se prijavi. */
   potrebnaPrijava?: boolean;
+  /** Koliko beležaka je ostalo u dve verzije, jer je isto mesto menjano na dva uređaja. */
+  kopija?: number;
 }
 
 function posalji(akcija: string, token: string, telo: object) {
@@ -41,7 +43,7 @@ export const SyncService = {
   }
 };
 
-async function sinhronizuj(): Promise<RezultatSinhronizacije> {
+async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhronizacije> {
   try {
     const korisnik = await StorageService.getKorisnik();
     if (!korisnik?.token) {
@@ -51,14 +53,20 @@ async function sinhronizuj(): Promise<RezultatSinhronizacije> {
     const imaoPretplatu = await StorageService.imaPretplatu();
     const potvrdjena = [];
     for (const b of await StorageService.getBrisanja(korisnik.id)) {
-      const r = await posalji('delete_podsetnik', korisnik.token, { uuid_lokalni: b.uuid });
+      const r = await posalji('delete_podsetnik', korisnik.token, { uuid_lokalni: b.uuid, verzija: b.verzija });
       if (!r.ok) break;
-      potvrdjena.push(b);
+      const d = await r.json().catch(() => ({}));
+      // Na drugom uređaju je u međuvremenu menjana: ostaje i vraća se ovamo
+      if (d.zadrzano) await StorageService.potvrdiBrisanje(b.uuid);
+      else potvrdjena.push(b);
     }
 
     const unosi = await StorageService.getZaSlanje(korisnik.id);
-    const poslato = new Map(unosi.map(b => [b.uuid_lokalni, b.izmenjeno]));
-    const odgovor = await posalji('sync', korisnik.token, { verzija_api: 2, lokalni_unosi: unosi });
+    const poslato = new Map(unosi.map(b => [b.uuid_lokalni, b]));
+    const odgovor = await posalji('sync', korisnik.token, {
+      verzija_api: 3,
+      lokalni_unosi: unosi.map(({ osnova, izKopije, izmenjeno, ...b }) => b)
+    });
     const podaci = await odgovor.json().catch(() => ({}));
     if (!odgovor.ok) {
       return {
@@ -72,7 +80,7 @@ async function sinhronizuj(): Promise<RezultatSinhronizacije> {
     const i_dalje = await StorageService.getKorisnik();
     if (i_dalje?.id !== korisnik.id) return { uspeh: false, poruka: 'Nalog je promenjen.' };
 
-    await StorageService.primeniSinhronizaciju(podaci, poslato, potvrdjena, korisnik.id);
+    const ishod = await StorageService.primeniSinhronizaciju(podaci, poslato, potvrdjena, korisnik.id);
     for (const b of potvrdjena) await StorageService.potvrdiBrisanje(b.uuid);
 
     if (podaci.licenca) {
@@ -88,10 +96,13 @@ async function sinhronizuj(): Promise<RezultatSinhronizacije> {
     }
     const imaPretplatu = await StorageService.imaPretplatu();
     // Pretplata je upravo aktivirana: pošalji odmah i beleške koje su dosad bile samo na telefonu
-    if (imaPretplatu && !imaoPretplatu) return sinhronizuj();
+    // Isto važi i za tek spojene beleške, da ih drugi uređaj dobije bez čekanja
+    const kopija = ranijihKopija + ishod.kopija;
+    if (krug < 3 && ((imaPretplatu && !imaoPretplatu) || ishod.spojeno)) return sinhronizuj(krug + 1, kopija);
     const preostalo = (await StorageService.getZaSlanje(korisnik.id)).length;
     return {
       uspeh: true,
+      kopija,
       poruka: imaPretplatu
         ? preostalo
           ? `Još ${preostalo} beleški čeka slanje na server. Sačuvane su na ovom uređaju.`

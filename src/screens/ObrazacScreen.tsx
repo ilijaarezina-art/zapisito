@@ -51,8 +51,9 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: strin
 
   useEffect(() => { StorageService.getPodsetnik(uuid).then(b => { if (!b) return onNazad(); setBeleska(b); setRok(b.rok_datum); }); }, [uuid]);
   useEffect(() => {
+    const zatvori = StorageService.otvori(uuid);
     const a = AppState.addEventListener('change', s => { if (s !== 'active') upisi(); });
-    return () => { a.remove(); upisi(); };
+    return () => { a.remove(); upisi().finally(zatvori); };
   }, [upisi]);
 
   const nazad = useCallback(async () => {

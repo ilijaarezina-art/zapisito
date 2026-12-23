@@ -1,0 +1,10 @@
+# Repo se na cPanel povlaci ceo. Spolja su potrebni samo aplikacija, api.php i politika privatnosti.
+# RedirectMatch, a ne mod_rewrite, da pravila glavnog sajta (npr. https) ostanu na snazi.
+<IfModule mod_alias.c>
+    RedirectMatch 404 "/\.git"
+    RedirectMatch 404 "^/zapisito/(src|tests|dist|node_modules)(/|$)"
+    RedirectMatch 404 "^/zapisito/(backend/)?config\.php$"
+    RedirectMatch 404 "^/zapisito/([^/]+/)*[^/]+\.(md|sql|ps1|tsx?|mjs|lock|log)$"
+    RedirectMatch 404 "^/zapisito/(app|eas|package|package-lock|tsconfig)\.json$"
+    RedirectMatch 404 "^/zapisito/(index|test-parser)\.js$"
+</IfModule>

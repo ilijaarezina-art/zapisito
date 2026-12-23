@@ -97,8 +97,9 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   };
 
   useEffect(() => {
+    const zatvori = uuid ? StorageService.otvori(uuid) : () => {};
     const a = AppState.addEventListener('change', s => { if (s !== 'active') sacuvaj(); });
-    return () => { a.remove(); sacuvaj(); };
+    return () => { a.remove(); sacuvaj().finally(zatvori); };
   }, [sacuvaj]);
 
   const nazad = useCallback(async () => {

@@ -105,7 +105,7 @@ export function htmlPredracuna(b: LokalniPodsetnik, izdaje: string): string {
 
 export function napraviKopiju(beleske: LokalniPodsetnik[]): string {
   // Podaci o nalogu i serveru ne idu u fajl
-  const ciste = beleske.map(({ server_id, vlasnik_id, is_synced, ...b }) => b);
+  const ciste = beleske.map(({ server_id, vlasnik_id, is_synced, verzija, osnova, izKopije, ...b }) => b);
   return JSON.stringify({ aplikacija: 'zapisito', verzija: 1, napravljeno: new Date().toISOString(), beleske: ciste }, null, 1);
 }
 
