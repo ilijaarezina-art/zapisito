@@ -18,6 +18,7 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 7. [x] Jasan pregled besplatnog i pretplate za korisnika i administratora, predstavljanje pretplate u besplatnoj verziji (1.0.21)
 8. [x] Pet besplatnih snimanja posla i termina, zatim uz pretplatu (1.0.22), broj proba menja super admin; „Napravi novo“ i zapisnik na početnom ekranu
 9. [x] Verzija u dnu i dugme „Dostupno ažuriranje“ (1.0.23)
+10. [x] Jasna polja i navođenje korisnika, zapisnik po poljima, snimanje svih vrsta (1.0.24)
 6. [ ] Provera na pravom telefonu; Android build tek na zahtev
 
 ## Podsetnici
@@ -55,3 +56,12 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 ## Ažuriranje
 
 Pri pokretanju i pri povratku u aplikaciju (najviše jednom na sat) Android pita Google Play (Play In-App Updates, `expo-in-app-updates`), a web poredi ime paketa na sajtu sa učitanim. Dugme na Androidu otvara stranicu na Google Play-u, a na webu ponovo učitava stranicu. Provera radi samo kad je aplikacija instalirana sa Google Play-a.
+
+## Navođenje korisnika
+
+Aplikaciju koriste i majstori i profesori, pa važi:
+- svako polje ima ispisan naziv iznad i primer u njemu, a dugmad na ekranu beleške i obrasca imaju natpis;
+- kad nešto nedostaje, piše šta nedostaje, polje se označi i kursor ide u njega;
+- radnja koja sklanja belešku kaže gde se beleška nalazi i nudi povratak;
+- u zapisniku govor i kucanje idu u izabrano polje; ako polje nije izabrano, aplikacija to kaže;
+- „Snimi“ nudi iste vrste kao „Napravi novo“ (`VRSTE`).

@@ -7,10 +7,10 @@ import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
 import { prazna } from '../services/sabloni';
 import { tipBeleske } from '../services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService } from '../services/storage';
-import { DugmeIkona } from '../ui/Dugmad';
+import { DugmeSaNazivom } from '../ui/Dugmad';
 import { PanelAkcija } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
-import { akcijeDeljenja } from '../ui/akcijeBeleske';
+import { akcijeDeljenja, potvrdiKorpu } from '../ui/akcijeBeleske';
 import { B, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 export interface ObrazacProps {
@@ -75,12 +75,12 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
   return (
     <KeyboardAvoidingView behavior="padding" style={[st.ekran, { paddingTop: ivice.top }]}>
       <View style={st.vrh}>
-        <DugmeIkona ikona="nazad" naziv="Nazad" onPress={nazad} />
+        <DugmeSaNazivom ikona="nazad" naziv="Nazad" onPress={nazad} />
         <Text style={st.naslov} accessibilityRole="header">{beleska ? (termin ? 'Termin' : 'Posao') : ''}</Text>
         <View style={{ flex: 1 }} />
-        <DugmeIkona ikona="zvono" naziv="Podsetnik" aktivno={!!beleska?.meta?.podsetnik} onPress={() => setPanel('podsetnik')} />
-        <DugmeIkona ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
-        <DugmeIkona ikona="jos" naziv="Još opcija" onPress={() => setPanel('jos')} />
+        <DugmeSaNazivom ikona="zvono" naziv="Podsetnik" aktivno={!!beleska?.meta?.podsetnik} onPress={() => setPanel('podsetnik')} />
+        <DugmeSaNazivom ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
+        <DugmeSaNazivom ikona="jos" naziv="Još" opis="Još opcija" onPress={() => setPanel('jos')} />
       </View>
       {!beleska ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
         <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 + ivice.bottom }]} keyboardShouldPersistTaps="handled">
@@ -105,7 +105,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
           naslov={termin ? 'Termin' : 'Posao'} onZatvori={() => setPanel(null)}
           akcije={[
             ...deljenje,
-            { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { await upisi(); await StorageService.azurirajMetu(uuid, { obrisana: new Date().toISOString() }); onNazad(); } }
+            { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { if (!(await potvrdiKorpu())) return; await upisi(); await StorageService.azurirajMetu(uuid, { obrisana: new Date().toISOString() }); onNazad(); } }
           ]}
         />
       )}
@@ -114,12 +114,12 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
 }
 
 /** Polje sa nazivom iznad, zajedničko za obrasce. */
-export function Polje({ naziv, greska, style, ...p }: TextInputProps & { naziv: string; greska?: string }) {
+export function Polje({ naziv, greska, unosRef, style, ...p }: TextInputProps & { naziv: string; greska?: string; unosRef?: (r: TextInput | null) => void }) {
   return (
     <View style={[{ gap: 6 }, style]}>
       <Text style={st.oznaka}>{naziv}</Text>
       <TextInput
-        accessibilityLabel={naziv} placeholderTextColor={B.nagovestaj} {...p}
+        ref={unosRef} accessibilityLabel={naziv} placeholderTextColor={B.nagovestaj} {...p}
         style={[st.unos, p.multiline && st.vise, !!greska && { borderColor: B.opasno }]}
       />
       {!!greska && <Text style={st.greska} accessibilityLiveRegion="polite">{greska}</Text>}

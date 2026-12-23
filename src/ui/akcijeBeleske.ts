@@ -4,7 +4,12 @@ import { podeliTekst, posaljiPoruku } from '../services/deljenje';
 import { htmlBeleske, nazivFajla } from '../services/dokumenti';
 import { osnovaOd, prazna } from '../services/sabloni';
 import { LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
+import { DANA_U_KORPI } from '../services/pregled';
 import type { Akcija } from './Panel';
+import { potvrdi } from './tema';
+
+/** Sa ekrana beleške korpa vraća na početni ekran, pa se prvo kaže gde beleška ide. */
+export const potvrdiKorpu = () => potvrdi('Premestiti u korpu?', `Naći ćete je na početnom ekranu, u meniju, pod „Korpa“, još ${DANA_U_KORPI} dana.`, 'Premesti');
 
 /** Deljenje, izvoz i šablon su isti u svakom meniju. `daj` vraća poslednje sačuvano stanje. */
 export function akcijeDeljenja(tip: TipBeleske, daj: () => Promise<LokalniPodsetnik | null>): Akcija[] {

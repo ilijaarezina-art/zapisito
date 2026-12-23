@@ -4,16 +4,17 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import VoiceWaveform from '../components/VoiceWaveform';
 import { parsirajTekst } from '../services/parser';
-import { podesavanja, usePodesavanja } from '../services/podesavanja';
+import { podesavanja, usePodesavanja, VrstaSnimanja } from '../services/podesavanja';
 import { opisProba, ostaloProba, smeSnimanje, snimanjeZakljucano, trosiProbu } from '../services/pretplata';
 import { postaviPodsetnik } from '../services/podsetnici';
 import { prepoznajPodsetnik } from '../services/podsetnikLogika';
+import { zapisnikIzTeksta } from '../services/sabloni';
 import { Nacrt, StorageService, TipBeleske } from '../services/storage';
-import { VoiceService } from '../services/voiceService';
-import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
+import { nemaGovora, VoiceService } from '../services/voiceService';
+import { Cip, Dugme, DugmeSaNazivom } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import PanelPretplate from '../ui/PanelPretplate';
-import { B, pauzaRecima, potvrdi, SIRINA_TEKSTA, TIPOVI, stilovi } from '../ui/tema';
+import { B, pauzaRecima, potvrdi, SIRINA_TEKSTA, stilovi, VRSTE } from '../ui/tema';
 
 interface Props {
   /** Nedovršen unos koji se nastavlja, ili dopuna postojeće beleške. */
@@ -29,7 +30,8 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
   const dopunaZa = nacrt?.dopunaZa;
   const vracen = !!nacrt?.tekst.trim();
   const [tekst, setTekst] = useState(nacrt?.tekst || '');
-  const [tip, setTip] = useState<TipBeleske>(nacrt?.tip || podesavanja().tipSnimanja);
+  const [vrsta, setVrsta] = useState<VrstaSnimanja>(nacrt ? nacrt.vrsta || nacrt.tip : podesavanja().tipSnimanja);
+  const { tip, opis } = VRSTE.find(v => v.vrsta === vrsta)!;
   const [snima, setSnima] = useState(false);
   const [ispravka, setIspravka] = useState(false);
   const [sekunde, setSekunde] = useState(0);
@@ -50,7 +52,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
       setPrava({ pretplata, probe });
       // Vraćen unos sme da se završi, a novo snimanje zaključane vrste počinje kao beleška
       if (!vracen && !dopunaZa && !smeSnimanje(tip, pretplata, probe, podesavanja().brojProba)) {
-        setTip('beleska');
+        setVrsta('beleska');
         setPoruka(`${opisProba(0, podesavanja().brojProba)} Ovo se snima kao beleška.`);
       }
     });
@@ -58,7 +60,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
   const zakljucan = (t: TipBeleske) => !!prava && !(vracen && t === nacrt?.tip) && !smeSnimanje(t, prava.pretplata, prava.probe, brojProba);
   const naPretplatu = async () => {
     await VoiceService.zaustavi(); // i poslednje izgovorene reči ulaze u nacrt
-    if (tekstRef.current.trim()) await StorageService.sacuvajNacrt({ tekst: tekstRef.current, tip, dopunaZa });
+    if (tekstRef.current.trim()) await StorageService.sacuvajNacrt({ tekst: tekstRef.current, tip, vrsta, dopunaZa });
     onPretplata();
   };
 
@@ -80,9 +82,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
     VoiceService.isAvailable().then(ima => {
       if (!ziv) return;
       if (!ima) {
-        setPoruka(Platform.OS === 'web'
-          ? 'Ovaj pregledač ne prepoznaje govor. Otvorite u Chrome-u ili Edge-u, ili ukucajte tekst.'
-          : 'Prepoznavanje govora nije dostupno na ovom telefonu. Možete da ukucate tekst.');
+        setPoruka(nemaGovora());
         setIspravka(true);
       } else if (!vracen) pokreni();
     });
@@ -103,9 +103,9 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
   // Izgovoreno je na telefonu i ako se aplikacija ugasi usred rečenice
   useEffect(() => {
     if (!tekst.trim()) return;
-    const t = setTimeout(() => { if (!gotovoRef.current) StorageService.sacuvajNacrt({ tekst, tip, dopunaZa }); }, 300);
+    const t = setTimeout(() => { if (!gotovoRef.current) StorageService.sacuvajNacrt({ tekst, tip, vrsta, dopunaZa }); }, 300);
     return () => clearTimeout(t);
-  }, [tekst, tip]);
+  }, [tekst, vrsta]);
 
   const zavrsi = async () => {
     if (cuva) return;
@@ -114,7 +114,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
       await VoiceService.zaustavi(); // sačekaj poslednje reči
       const t = tekstRef.current.trim();
       if (!t) {
-        setPoruka('Još ništa nije zapisano.');
+        setPoruka(ispravka ? 'Još ništa nije upisano. Dodirnite belo polje i ukucajte tekst.' : 'Još ništa nije zapisano. Dodirnite „Govori“ i recite šta treba da zapišem, ili dodirnite „Kucaj“.');
         return;
       }
       let uuid = dopunaZa || '';
@@ -122,7 +122,11 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
       // Ako je beleška u međuvremenu obrisana, tekst postaje nova beleška
       if (!dopunaZa || !(await StorageService.dopuniBelesku(dopunaZa, t))) {
         if (dopunaZa) konacniTip = 'beleska';
-        if (konacniTip === 'beleska') uuid = (await StorageService.napraviBelesku(t)).uuid_lokalni;
+        if (konacniTip === 'beleska' && !dopunaZa && vrsta === 'zapisnik') uuid = (await StorageService.napraviOd(zapisnikIzTeksta(t, new Date()))).uuid_lokalni;
+        else if (konacniTip === 'beleska') {
+          uuid = (await StorageService.napraviBelesku(t)).uuid_lokalni;
+          if (vrsta === 'lista') await StorageService.azurirajMetu(uuid, { kucice: true });
+        }
         else uuid = (await StorageService.sacuvajPodsetnik({ ...parsirajTekst(t, konacniTip), sirovi_tekst: t, je_zavrseno: false })).uuid_lokalni;
       }
       gotovoRef.current = true;
@@ -162,19 +166,22 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
   return (
     <KeyboardAvoidingView behavior="padding" style={[st.ekran, { paddingTop: ivice.top }]}>
       <View style={st.vrh}>
-        <DugmeIkona ikona="zatvori" naziv="Odustani" onPress={odustani} />
+        <DugmeSaNazivom ikona="zatvori" naziv="Odustani" onPress={odustani} />
         <View style={st.stanje} accessibilityLiveRegion="polite">
           <View style={[st.tacka, snima && { backgroundColor: B.snimanje }]} />
           <Text style={st.stanjeTekst}>{snima ? 'Slušam' : 'Pauzirano'}</Text>
           <Text style={st.vreme}>{vreme}</Text>
         </View>
-        <DugmeIkona ikona="olovka" naziv="Ispravi tekst" onPress={ispravi} aktivno={ispravka} />
+        <DugmeSaNazivom ikona="olovka" naziv="Kucaj" opis="Ukucaj ili ispravi tekst" onPress={ispravi} aktivno={ispravka} />
       </View>
 
       {!dopunaZa && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.tipovi} contentContainerStyle={st.tipoviRed}>
-          {TIPOVI.map(t => <Cip key={t.tip} tekst={zakljucan(t.tip) ? `${t.naziv}, uz pretplatu` : t.naziv} aktivan={tip === t.tip} onPress={() => (zakljucan(t.tip) ? setPonuda(true) : setTip(t.tip))} />)}
-        </ScrollView>
+        <View style={st.vrste}>
+          <Text style={st.pitanje} accessibilityRole="header">Šta snimate?</Text>
+          <View style={st.vrsteRed}>
+            {VRSTE.map(v => <Cip key={v.vrsta} tekst={zakljucan(v.tip) ? `${v.naziv}, uz pretplatu` : v.naziv} aktivan={vrsta === v.vrsta} onPress={() => (zakljucan(v.tip) ? setPonuda(true) : setVrsta(v.vrsta))} />)}
+          </View>
+        </View>
       )}
 
       {!dopunaZa && prava && trosiProbu(tip, prava.pretplata) && <Text style={st.proba}>{opisProba(ostaloProba(prava.probe, brojProba), brojProba)}</Text>}
@@ -183,7 +190,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
       {ispravka ? (
         <TextInput
           style={st.ispravka} value={tekst} onChangeText={postavi} multiline autoFocus textAlignVertical="top"
-          placeholder="Svaki red je jedna stavka" placeholderTextColor={B.prigusen} accessibilityLabel="Tekst beleške"
+          placeholder={dopunaZa ? 'Svaki red je jedna stavka' : opis} placeholderTextColor={B.prigusen} accessibilityLabel="Tekst beleške"
         />
       ) : (
         <ScrollView
@@ -191,7 +198,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
           onContentSizeChange={() => skrol.current?.scrollToEnd({ animated: true })}
         >
           {!tekst.trim() ? (
-            <Text style={st.uvod}>{dopunaZa ? 'Recite šta treba da dodam u belešku.' : `${TIPOVI.find(t => t.tip === tip)!.opis}${tip === 'beleska' ? ` Pauza od ${pauzaRecima()} započinje novu stavku.` : ''}`}</Text>
+            <Text style={st.uvod}>{dopunaZa ? 'Recite šta treba da dodam u belešku.' : `${opis}${opis.endsWith('.') ? '' : '.'}${vrsta === 'beleska' ? ` Pauza od ${pauzaRecima()} započinje novu stavku.` : ''}`}</Text>
           ) : redovi.map((r, i) => {
             const tekuci = i === redovi.length - 1;
             if (!r.trim() && !tekuci) return null;
@@ -209,7 +216,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
         {!ispravka && <View style={{ opacity: snima ? 1 : 0.35 }}><VoiceWaveform aktivan={snima} boja={snima ? B.snimanje : B.prigusen} /></View>}
         <View style={st.komande}>
           <Pressable
-            accessibilityRole="button" accessibilityLabel="Nova stavka" disabled={!snima} onPress={() => VoiceService.novaStavka()}
+            accessibilityRole="button" accessibilityLabel="Nova stavka" onPress={() => (snima ? VoiceService.novaStavka() : setPoruka(ispravka ? 'Za novu stavku pređite u novi red.' : 'Prvo dodirnite „Govori“. Dok govorite, ovo dugme započinje novu stavku.'))}
             style={({ pressed }) => [st.sporedno, (pressed || !snima) && { opacity: 0.4 }]}
           >
             <Ikona naziv="novired" />
@@ -220,10 +227,11 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
             onPress={() => (snima ? VoiceService.zaustavi() : pokreni())}
             style={({ pressed }) => [st.glavno, !snima && { backgroundColor: B.akcenat }, pressed && { opacity: 0.8 }]}
           >
-            <Ikona naziv={snima ? 'pauza' : 'mikrofon'} boja={snima ? '#FFFFFF' : B.naAkcentu} velicina={32} />
+            <Ikona naziv={snima ? 'pauza' : 'mikrofon'} boja={snima ? '#FFFFFF' : B.naAkcentu} velicina={30} />
+            <Text style={[st.glavnoTekst, { color: snima ? '#FFFFFF' : B.naAkcentu }]}>{snima ? 'Pauza' : 'Govori'}</Text>
           </Pressable>
           <View style={st.strana}>
-            <Dugme tekst={cuva ? 'Čuva se' : 'Gotovo'} onPress={zavrsi} onemoguceno={cuva || !tekst.trim()} style={{ paddingHorizontal: 14 }} />
+            <Dugme tekst={cuva ? 'Čuva se' : 'Gotovo'} onPress={zavrsi} onemoguceno={cuva} style={{ paddingHorizontal: 14 }} />
           </View>
         </View>
       </View>
@@ -239,8 +247,9 @@ const st = stilovi(() => ({
   tacka: { width: 10, height: 10, borderRadius: 5, backgroundColor: B.prigusen },
   stanjeTekst: { fontSize: 16, fontWeight: '600', color: B.tekst },
   vreme: { fontSize: 16, color: B.prigusen, fontVariant: ['tabular-nums'] },
-  tipovi: { flexGrow: 0 },
-  tipoviRed: { gap: 8, paddingHorizontal: 16, paddingVertical: 8, flexGrow: 1, justifyContent: 'center' },
+  vrste: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', paddingHorizontal: 16, paddingBottom: 8, gap: 8 },
+  pitanje: { fontSize: 15, fontWeight: '700', color: B.tekst, textAlign: 'center' },
+  vrsteRed: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
   proba: { fontSize: 14, lineHeight: 20, color: B.prigusen, textAlign: 'center', paddingHorizontal: 16, paddingTop: 4 },
   poruka: { fontSize: 15, lineHeight: 21, color: B.tekst, backgroundColor: B.upozorenje, borderRadius: 12, padding: 12, marginHorizontal: 16, marginTop: 8, maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
   sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', padding: 20, paddingTop: 24, gap: 14 },
@@ -254,6 +263,7 @@ const st = stilovi(() => ({
   komande: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%', maxWidth: 440, alignSelf: 'center' },
   sporedno: { width: 104, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 4 },
   sporednoTekst: { fontSize: 13, fontWeight: '600', color: B.tekst },
-  glavno: { width: 76, height: 76, borderRadius: 38, backgroundColor: B.snimanje, alignItems: 'center', justifyContent: 'center' },
+  glavno: { width: 84, height: 84, borderRadius: 42, gap: 2, backgroundColor: B.snimanje, alignItems: 'center', justifyContent: 'center' },
+  glavnoTekst: { fontSize: 13, fontWeight: '700' },
   strana: { width: 104 }
 }));

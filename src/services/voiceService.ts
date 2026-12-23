@@ -101,6 +101,11 @@ if (Platform.OS !== 'web') {
   });
 }
 
+/** Šta da korisnik uradi kad govor nije dostupan. */
+export const nemaGovora = () => (Platform.OS === 'web'
+  ? 'Ovaj pregledač ne prepoznaje govor. Otvorite u Chrome-u ili Edge-u, ili ukucajte tekst.'
+  : 'Prepoznavanje govora nije dostupno na ovom telefonu. Možete da ukucate tekst.');
+
 export const VoiceService = {
   async isAvailable(): Promise<boolean> {
     if (Platform.OS === 'web') return !!webKonstruktor();

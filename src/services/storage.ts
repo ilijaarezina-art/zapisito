@@ -1,3 +1,4 @@
+import type { VrstaSnimanja } from './podesavanja';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { BeleskeBaza } from './beleskeBaza';
@@ -76,6 +77,8 @@ export interface LokalniPodsetnik {
 export interface Nacrt {
   tekst: string;
   tip: TipBeleske;
+  /** Zapisnik ili lista: beleška sa svojim rasporedom. */
+  vrsta?: VrstaSnimanja;
   /** Dopuna postojeće beleške, a ne nova. */
   dopunaZa?: string;
 }

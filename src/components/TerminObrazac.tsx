@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Linking, Platform, View } from 'react-native';
+import { Linking, Platform, Text, View } from 'react-native';
 import { posaljiPoruku } from '../services/deljenje';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
@@ -18,6 +18,7 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
     opis_zadatka: beleska.opis_zadatka || '',
     rok_datum: beleska.rok_datum || null
   });
+  const [fali, setFali] = useState(false);
   const termin = p.rok_datum ? new Date(p.rok_datum) : null;
 
   const promeni = (deo: Partial<typeof p>) => {
@@ -48,33 +49,36 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
 
   return (
     <View style={st.obrazac}>
-      <Polje naziv="Ime i prezime" value={p.klijent_ime} onChangeText={klijent_ime => promeni({ klijent_ime })} />
+      <Polje naziv="Ime i prezime klijenta" placeholder="Na primer: Jovan Petrović" value={p.klijent_ime} onChangeText={klijent_ime => promeni({ klijent_ime })} />
       <View style={st.grupa}>
         <View style={st.red}>
-          <BiracVremena naziv="Datum" vrsta="date" style={{ flexGrow: 3, flexBasis: 140 * podesavanja().velicina }} vrednost={termin} onPromena={naTermin} />
+          <BiracVremena naziv="Datum termina" vrsta="date" style={{ flexGrow: 3, flexBasis: 140 * podesavanja().velicina }} vrednost={termin} onPromena={naTermin} />
           <BiracVremena naziv="Vreme" vrsta="time" style={{ flexGrow: 2, flexBasis: 130 * podesavanja().velicina }} vrednost={termin} onPromena={naTermin} />
         </View>
         <View style={st.cipovi}>
           {DANI.map((d, i) => <Cip key={d} tekst={d} aktivan={termin?.toDateString() === zaDana(i).toDateString()} onPress={() => naTermin(zaDana(i))} />)}
         </View>
+        {fali && !termin && <Text style={st.greska} accessibilityLiveRegion="polite">Izaberite dan i vreme termina, pa ponovo dodirnite „Pošalji potvrdu porukom“.</Text>}
       </View>
       {!!termin && <Dugme tekst={podsetnik ? `Podsetnik: ${podsetnik.tekst}` : 'Dodaj podsetnik'} vrsta="sporedno" onPress={onPodsetnik} />}
       <View style={st.grupa}>
-        <Polje naziv="Telefon" value={p.klijent_telefon} onChangeText={klijent_telefon => promeni({ klijent_telefon })} keyboardType="phone-pad" placeholder="064 123 4567" />
+        <Polje naziv="Telefon klijenta" value={p.klijent_telefon} onChangeText={klijent_telefon => promeni({ klijent_telefon })} keyboardType="phone-pad" placeholder="Na primer: 064 123 4567" />
         {!!p.klijent_telefon.trim() && <Dugme tekst="Pozovi" vrsta="sporedno" onPress={() => { Linking.openURL(`tel:${p.klijent_telefon.replace(/[^\d+]/g, '')}`).catch(() => {}); }} />}
       </View>
       <View style={st.grupa}>
-        <Polje naziv="Adresa" value={p.lokacija} onChangeText={lokacija => promeni({ lokacija })} placeholder="Ulica i broj, grad" />
+        <Polje naziv="Adresa" value={p.lokacija} onChangeText={lokacija => promeni({ lokacija })} placeholder="Na primer: Karađorđeva 15, Smederevo" />
         {!!p.lokacija.trim() && <Dugme tekst="Prikaži na mapi" vrsta="sporedno" onPress={mapa} />}
       </View>
-      <Polje naziv="Opis" value={p.opis_zadatka} onChangeText={opis_zadatka => promeni({ opis_zadatka })} multiline />
-      <Dugme tekst="Pošalji potvrdu porukom" onPress={() => posaljiPoruku({ ...beleska, ...p })} />
+      <Polje naziv="Šta treba uraditi" placeholder="Na primer: zamena bojlera, poneti merdevine" value={p.opis_zadatka} onChangeText={opis_zadatka => promeni({ opis_zadatka })} multiline />
+      {fali && !termin && <Text style={st.greska}>Nedostaju dan i vreme termina.</Text>}
+      <Dugme tekst="Pošalji potvrdu porukom" onPress={() => { setFali(!termin); if (termin) posaljiPoruku({ ...beleska, ...p }); }} />
     </View>
   );
 }
 
 const st = stilovi(() => ({
   obrazac: { gap: 22 },
+  greska: { fontSize: 15, lineHeight: 21, color: B.opasno },
   grupa: { gap: 10 },
   red: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   cipovi: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }

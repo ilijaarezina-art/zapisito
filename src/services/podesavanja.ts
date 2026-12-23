@@ -4,6 +4,9 @@ import type { Redosled } from './pregled';
 import { POCETNO_PROBA } from './pretplata';
 import type { TipBeleske } from './storage';
 
+/** Šta može da se snima: vrste beležaka, i zapisnik i lista koji su beleške sa svojim rasporedom. */
+export type VrstaSnimanja = TipBeleske | 'zapisnik' | 'lista';
+
 /** Podešavanja važe za ovaj uređaj i ne šalju se na server. */
 export interface Podesavanja {
   tema: 'sistem' | 'svetla' | 'tamna';
@@ -16,7 +19,7 @@ export interface Podesavanja {
   zavrseneNaKraj: boolean;
   /** Sekunde tišine posle kojih počinje nova stavka. */
   pauza: 2 | 3 | 5;
-  tipSnimanja: TipBeleske;
+  tipSnimanja: VrstaSnimanja;
   /** Minuti od ponoći. */
   jutro: number;
   vece: number;
@@ -33,7 +36,7 @@ const POCETNA: Podesavanja = {
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
   tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'],
-  redosled: ['pravljenje', 'izmena', 'naziv'], pauza: [2, 3, 5], tipSnimanja: ['beleska', 'nabavka', 'posao', 'zakazano']
+  redosled: ['pravljenje', 'izmena', 'naziv'], pauza: [2, 3, 5], tipSnimanja: ['beleska', 'zapisnik', 'lista', 'nabavka', 'posao', 'zakazano']
 };
 const KLJUC = 'zapisito_podesavanja_v1';
 

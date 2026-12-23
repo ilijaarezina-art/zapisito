@@ -9,7 +9,7 @@ import BrojProba from '../ui/BrojProba';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import Verzija from '../ui/Verzija';
-import { B, jeTamna, POZADINE, SIRINA_TEKSTA, stilovi, TIPOVI } from '../ui/tema';
+import { B, jeTamna, POZADINE, SIRINA_TEKSTA, stilovi, VRSTE } from '../ui/tema';
 
 const uDatum = (minuta: number) => new Date(new Date().setHours(0, minuta, 0, 0));
 
@@ -98,7 +98,7 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { kori
         <View style={st.blok}>
           <Text style={st.podnaslov} accessibilityRole="header">Snimanje</Text>
           {izbor('pauza', 'Nova stavka počinje posle pauze od', [[2, '2 sekunde'], [3, '3 sekunde'], [5, '5 sekundi']])}
-          {izbor('tipSnimanja', 'Snimanje počinje kao', TIPOVI.map(t => [t.tip, t.naziv]))}
+          {izbor('tipSnimanja', 'Snimanje počinje kao', VRSTE.map(t => [t.vrsta, t.naziv]))}
           {probe && <Text style={st.tekst}>{opisProba(ostaloProba(probe, p.brojProba), p.brojProba)}{ostaloProba(probe, p.brojProba) ? '' : ' Dok nemate pretplatu, snimanje počinje kao beleška.'}</Text>}
         </View>
 

@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrevlacivaLista from '../components/PrevlacivaLista';
 import { usePodesavanja } from '../services/podesavanja';
 import { postaviPodsetnik } from '../services/podsetnici';
 import { opisPodsetnika } from '../services/podsetnikLogika';
-import { prazna } from '../services/sabloni';
+import { jeZapisnik, POLJA_ZAPISNIKA, poljeZapisnika, prazna, upisiPolje } from '../services/sabloni';
+import { nemaGovora, VoiceService } from '../services/voiceService';
 import { novaStavka, sveOznake, tekstIzStavki, tipBeleske, uArhivi } from '../services/pregled';
 import { LokalniPodsetnik, MetaBeleske, StavkaSpecifikacije, StorageService } from '../services/storage';
 import { Cip, DugmeIkona, DugmeSaNazivom } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import { PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
-import { akcijeDeljenja } from '../ui/akcijeBeleske';
+import { useTraka } from '../ui/Traka';
+import { akcijeDeljenja, potvrdiKorpu } from '../ui/akcijeBeleske';
 import { B, boja, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 interface Props {
@@ -49,6 +51,9 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   const stanje = useRef({ naslov, stavke });
   const izmenjeno = useRef(false);
   const tajmer = useRef<any>(null);
+  const { traka, pokazi, skloni } = useTraka();
+  const [slusa, setSlusa] = useState<string | null>(null);
+  const [izabrano, setIzabrano] = useState<string | null>(null);
   const polja = useRef<Record<string, TextInput | null>>({});
 
   useEffect(() => {
@@ -104,6 +109,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   }, [sacuvaj]);
 
   const nazad = useCallback(async () => {
+    await VoiceService.zaustavi(); // i poslednje izgovorene reči ulaze u zapisnik
     const id = await sacuvaj();
     // Beleška iz koje je sve obrisano ne ostaje kao prazna kartica
     const b = id ? await StorageService.getPodsetnik(id) : null;
@@ -153,16 +159,75 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   };
   const stikliraj = (id: string) => promeni({ stavke: stanje.current.stavke.map(s => (s.id === id ? { ...s, kupljeno: !s.kupljeno } : s)) });
   const dodaj = () => {
+    const pocetna = ostaleStavke.find(s => !s.opis.trim());
+    if (pocetna) {
+      setFokus(pocetna.id);
+      return pokazi(nabavka ? 'Prvo upišite šta kupujete u praznom redu, pa dodajte sledeću stavku.' : 'Prvo upišite tekst u praznom redu, pa dodajte sledeću stavku.');
+    }
     const nova = saId(novaStavka());
     promeni({ stavke: [...stanje.current.stavke, nova] });
     setFokus(nova.id);
   };
-  const dopuni = async () => onDopuni(await osiguraj());
+  const zakaci = () => {
+    const u = !meta.zakacena;
+    promeniMetu({ zakacena: u });
+    pokazi(u ? 'Beleška će stajati na vrhu početnog ekrana.' : 'Beleška više nije zakačena na vrh.');
+  };
+  // Ostaje se u belešci: skok na početni ekran je izgledao kao da je beleška nestala
+  const arhiviraj = (u: boolean) => {
+    promeniMetu({ arhivirana: u });
+    if (u) pokazi('Beleška je sklonjena u arhivu. Naći ćete je na početnom ekranu, u meniju, pod „Arhiva“.', 'Poništi', () => arhiviraj(false));
+    else pokazi('Beleška je ponovo na početnom ekranu.');
+  };
+
+  // ---------------- Zapisnik: govor ide u izabrano polje ----------------
+  const izmeniPolje = (id: string, polje: string, vrednost: string) =>
+    promeni({ stavke: stanje.current.stavke.map(s => (s.id === id ? { ...s, opis: upisiPolje(polje, vrednost) } : s)) });
+  const govori = async (id: string) => {
+    if (slusa) await VoiceService.zaustavi();
+    if (slusa === id) return;
+    if (!(await VoiceService.isAvailable())) return pokazi(nemaGovora());
+    const p = poljeZapisnika(stanje.current.stavke.find(s => s.id === id)?.opis || '');
+    if (!p) return;
+    Keyboard.dismiss();
+    skloni();
+    setIzabrano(id);
+    setSlusa(id);
+    const kraj = () => {
+      const v = poljeZapisnika(stanje.current.stavke.find(s => s.id === id)?.opis || '')?.vrednost || '';
+      izmeniPolje(id, p.naziv, v.trim());
+      setSlusa(x => (x === id ? null : x));
+    };
+    await VoiceService.diktiraj({
+      pocetniTekst: p.vrednost.trim() ? p.vrednost.trim() + '\n' : '',
+      onPromena: s => izmeniPolje(id, p.naziv, s.tekst),
+      onGreska: (_k, poruka) => { kraj(); pokazi(poruka); },
+      onKraj: kraj
+    });
+  };
+  useEffect(() => () => VoiceService.prekini(), []);
+
+  const dopuni = async () => {
+    if (!zapisnik) return onDopuni(await osiguraj());
+    if (slusa) return void VoiceService.zaustavi();
+    if (izabrano && delovi.some(s => s.id === izabrano)) return govori(izabrano);
+    pokazi('Prvo dodirnite polje u koje želite da govorite, na primer „Prisutni“. Zatim dodirnite „Govori“ ili kucajte.');
+  };
 
   const kucice = nabavka || !!meta.kucice;
   const { zavrseneNaKraj } = usePodesavanja();
-  const otvorene = kucice && zavrseneNaKraj ? stavke.filter(s => !s.kupljeno) : stavke;
-  const zavrsene = kucice && zavrseneNaKraj ? stavke.filter(s => s.kupljeno) : [];
+  const zapisnik = !nabavka && jeZapisnik(stavke);
+  const delovi = zapisnik ? stavke.filter(s => poljeZapisnika(s.opis)) : [];
+  const ostaleStavke = zapisnik ? stavke.filter(s => !poljeZapisnika(s.opis)) : stavke;
+  const otvorene = kucice && zavrseneNaKraj ? ostaleStavke.filter(s => !s.kupljeno) : ostaleStavke;
+  const zavrsene = kucice && zavrseneNaKraj ? ostaleStavke.filter(s => s.kupljeno) : [];
+  const nemaTeksta = !ostaleStavke.some(s => s.opis.trim());
+  const izabranDeo = poljeZapisnika(delovi.find(s => s.id === izabrano)?.opis || '')?.naziv;
+  const uputstvo = zapisnik ? 'Dodirnite polje, pa kucajte ili dodirnite „Govori“. Sve se čuva samo.'
+    : !nemaTeksta ? ''
+    : nabavka ? 'Upišite šta kupujete i koliko. U prodavnici dodirnite kućicu kad nešto uzmete.'
+    : kucice ? 'Upišite stavke jednu po jednu. Kad nešto završite, dodirnite kućicu ispred.'
+    : 'Upišite tekst ispod, ili dodirnite „Dopuni glasom“ pa govorite.';
   const c = boja(meta.boja);
   const podsetnik = opisPodsetnika({ meta } as LokalniPodsetnik);
 
@@ -183,7 +248,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
         style={[st.stavkaUnos, s.kupljeno && kucice && st.precrtano]}
         value={s.opis} onChangeText={t => izmeniOpis(s.id, t)} multiline scrollEnabled={false}
         onKeyPress={e => { if (e.nativeEvent.key === 'Backspace' && !s.opis) obrisi(s.id, true); }}
-        placeholder="Stavka" placeholderTextColor={B.prigusen} accessibilityLabel="Tekst stavke"
+        placeholder={nabavka ? 'Šta kupujete' : kucice ? 'Upišite stavku' : 'Upišite tekst'} placeholderTextColor={B.nagovestaj} accessibilityLabel="Tekst stavke"
       />
       {nabavka && (
         <TextInput
@@ -199,29 +264,57 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   return (
     <KeyboardAvoidingView behavior="padding" style={[st.ekran, { paddingTop: ivice.top, backgroundColor: c.podloga }]}>
       <View style={st.vrh}>
-        <DugmeIkona ikona="nazad" naziv="Nazad" onPress={nazad} />
+        <DugmeSaNazivom ikona="nazad" naziv="Nazad" onPress={nazad} />
         <View style={{ flex: 1 }} />
-        <DugmeIkona ikona="zvono" naziv="Podsetnik" aktivno={!!meta.podsetnik} onPress={() => setPanel('podsetnik')} />
-        <DugmeIkona ikona="zakaci" naziv={meta.zakacena ? 'Otkači sa vrha' : 'Zakači na vrh'} aktivno={!!meta.zakacena} onPress={() => promeniMetu({ zakacena: !meta.zakacena })} />
-        <DugmeIkona ikona="arhiva" naziv={arhivirana ? 'Vrati iz arhive' : 'Arhiviraj'} aktivno={arhivirana} onPress={async () => { await promeniMetu({ arhivirana: !arhivirana }); if (!arhivirana) onNazad(); }} />
-        <DugmeIkona ikona="jos" naziv="Još opcija" onPress={() => setPanel('jos')} />
+        <DugmeSaNazivom ikona="zvono" naziv="Podsetnik" aktivno={!!meta.podsetnik} onPress={() => setPanel('podsetnik')} />
+        <DugmeSaNazivom ikona="zakaci" naziv="Na vrh" opis={meta.zakacena ? 'Otkači sa vrha' : 'Zakači na vrh'} aktivno={!!meta.zakacena} onPress={zakaci} />
+        <DugmeSaNazivom ikona="arhiva" naziv={arhivirana ? 'Vrati' : 'Arhiviraj'} opis={arhivirana ? 'Vrati iz arhive' : 'Arhiviraj'} aktivno={arhivirana} onPress={() => arhiviraj(!arhivirana)} />
+        <DugmeSaNazivom ikona="jos" naziv="Još" opis="Još opcija" onPress={() => setPanel('jos')} />
       </View>
 
       {!ucitano ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
         <ScrollView style={{ flex: 1 }} scrollEnabled={!prevlaci} contentContainerStyle={st.sadrzaj} keyboardShouldPersistTaps="handled">
+          {!!uputstvo && <Text style={st.uputstvo}>{uputstvo}</Text>}
+          <Text style={st.nazivPolja}>Naslov</Text>
           <TextInput
             style={st.naslov} value={naslov} onChangeText={t => promeni({ naslov: t.replace(/\n/g, ' ') })} multiline scrollEnabled={false}
-            placeholder="Naslov" placeholderTextColor={B.nagovestaj} accessibilityLabel="Naslov"
+            placeholder="Upišite naslov" placeholderTextColor={B.nagovestaj} accessibilityLabel="Naslov"
           />
+          {delovi.map(s => {
+            const { naziv, vrednost } = poljeZapisnika(s.opis)!;
+            const ovde = slusa === s.id;
+            return (
+              <View key={s.id} style={st.deo}>
+                <View style={st.deoVrh}>
+                  <Text style={st.deoNaziv}>{naziv}</Text>
+                  <Pressable
+                    accessibilityRole="button" accessibilityLabel={ovde ? `Zaustavi: ${naziv}` : `Govori: ${naziv}`} onPress={() => govori(s.id)}
+                    style={({ pressed }) => [st.govori, ovde && { backgroundColor: B.snimanje }, pressed && { opacity: 0.6 }]}
+                  >
+                    <Ikona naziv={ovde ? 'pauza' : 'mikrofon'} velicina={18} boja={ovde ? '#FFFFFF' : B.akcenat} />
+                    <Text style={[st.govoriTekst, ovde && { color: '#FFFFFF' }]}>{ovde ? 'Zaustavi' : 'Govori'}</Text>
+                  </Pressable>
+                </View>
+                <TextInput
+                  style={[st.deoUnos, izabrano === s.id && { borderColor: B.akcenat }]} value={vrednost} editable={!ovde} multiline scrollEnabled={false}
+                  onFocus={() => setIzabrano(s.id)} onChangeText={t => izmeniPolje(s.id, naziv, t)}
+                  placeholder={ovde ? 'Slušam, govorite...' : POLJA_ZAPISNIKA.find(p => p.naziv === naziv)!.primer} placeholderTextColor={B.nagovestaj} accessibilityLabel={naziv}
+                />
+              </View>
+            );
+          })}
+          {nabavka ? <View style={st.kolone}><Text style={[st.nazivPolja, { flex: 1 }]}>Šta kupujete</Text><Text style={st.nazivPolja}>Količina</Text></View>
+            : (!zapisnik || ostaleStavke.length > 0) && <Text style={st.nazivPolja}>{zapisnik ? 'Ostalo' : kucice ? 'Stavke' : 'Tekst'}</Text>}
           <PrevlacivaLista
             stavke={otvorene} kljuc={s => s.id} naziv={s => s.opis} red={red} onPrevlaci={setPrevlaci}
-            onRedosled={nove => promeni({ stavke: [...nove, ...zavrsene] })}
+            onRedosled={nove => promeni({ stavke: [...delovi, ...nove, ...zavrsene] })}
           />
           <Pressable accessibilityRole="button" onPress={dodaj} style={({ pressed }) => [st.dodaj, pressed && { opacity: 0.6 }]}>
             <Ikona naziv="plus" boja={B.prigusen} velicina={20} />
-            <Text style={st.dodajTekst}>Dodaj stavku</Text>
+            <Text style={st.dodajTekst}>{zapisnik ? 'Dodaj još nešto' : 'Dodaj stavku'}</Text>
           </Pressable>
 
+          {nabavka && <Text style={st.nazivPolja}>Često kupujete, dodirnite da dodate</Text>}
           {nabavka && (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.ceste} contentContainerStyle={st.cesteRed} keyboardShouldPersistTaps="handled">
               {CESTE_NAMIRNICE.filter(([o]) => !stavke.some(s => s.opis.toLowerCase() === o.toLowerCase())).map(([o, kolicina]) => (
@@ -260,15 +353,16 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
       )}
 
       <View style={[st.dno, { paddingBottom: 10 + ivice.bottom, borderTopColor: c.linija }]}>
+        {traka}
         <View style={st.dnoRed}>
           <View style={{ flexDirection: 'row' }}>
             <DugmeSaNazivom ikona="boja" naziv="Boja" onPress={() => setPanel('boja')} />
             <DugmeSaNazivom ikona="oznaka" naziv="Oznake" onPress={() => setPanel('oznake')} />
             <DugmeSaNazivom ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
           </View>
-          <Pressable accessibilityRole="button" onPress={dopuni} style={({ pressed }) => [st.dopuni, pressed && { opacity: 0.8 }]}>
-            <Ikona naziv="mikrofon" boja={B.naAkcentu} />
-            <Text style={st.dopuniTekst}>Dopuni glasom</Text>
+          <Pressable accessibilityRole="button" onPress={dopuni} style={({ pressed }) => [st.dopuni, !!slusa && { backgroundColor: B.snimanje }, pressed && { opacity: 0.8 }]}>
+            <Ikona naziv={slusa ? 'pauza' : 'mikrofon'} boja={slusa ? '#FFFFFF' : B.naAkcentu} />
+            <Text style={[st.dopuniTekst, !!slusa && { color: '#FFFFFF' }]} numberOfLines={1}>{slusa ? 'Zaustavi' : izabranDeo ? `Govori: ${izabranDeo}` : 'Dopuni glasom'}</Text>
           </Pressable>
         </View>
       </View>
@@ -289,7 +383,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
             ...(nabavka ? [] : [{ naziv: kucice ? 'Sakrij kućice' : 'Prikaži kućice', ikona: 'kvaka' as const, onPress: () => promeniMetu({ kucice: !kucice }) }]),
             ...deljenje,
             ...(zavrsene.length ? [{ naziv: 'Skini sve kvačice', ikona: 'vrati' as const, onPress: () => promeni({ stavke: stanje.current.stavke.map(s => ({ ...s, kupljeno: false })) }) }] : []),
-            { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { await promeniMetu({ obrisana: new Date().toISOString() }); onNazad(); } }
+            { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { if (!(await potvrdiKorpu())) return; await promeniMetu({ obrisana: new Date().toISOString() }); onNazad(); } }
           ]}
         />
       )}
@@ -305,7 +399,16 @@ const st = stilovi(() => ({
   vrh: { flexDirection: 'row', alignItems: 'center', padding: 8, gap: 2 },
   sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', paddingHorizontal: 8, paddingBottom: 32 },
   naslov: { fontSize: 26, lineHeight: 33, fontWeight: '700', color: B.tekst, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 6, ...bezOkvira },
-  stavka: { flexDirection: 'row', alignItems: 'flex-start' },
+  uputstvo: { fontSize: 15, lineHeight: 22, color: B.tekst, backgroundColor: B.akcenatSvetli, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, marginHorizontal: 8, marginBottom: 12 },
+  nazivPolja: { fontSize: 14, fontWeight: '600', color: B.prigusen, paddingHorizontal: 12, marginTop: 4 },
+  kolone: { flexDirection: 'row', paddingRight: 44 },
+  deo: { gap: 6, paddingHorizontal: 8, marginBottom: 14 },
+  deoVrh: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 4 },
+  deoNaziv: { flexShrink: 1, fontSize: 17, fontWeight: '700', color: B.tekst },
+  govori: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: B.akcenatSvetli },
+  govoriTekst: { fontSize: 15, fontWeight: '700', color: B.akcenat },
+  deoUnos: { width: '100%', minHeight: 52, borderWidth: 2, borderColor: B.linija, borderRadius: 12, backgroundColor: B.povrsina, paddingHorizontal: 12, paddingVertical: 12, fontSize: 17, lineHeight: 24, color: B.tekst, textAlignVertical: 'top', ...bezOkvira },
+  stavka: { flexDirection: 'row', alignItems: 'flex-start', borderBottomWidth: 1, borderBottomColor: B.linija },
   kucicaDodir: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
   kucica: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: B.prigusen, alignItems: 'center', justifyContent: 'center' },
   kucicaIma: { backgroundColor: B.akcenat, borderColor: B.akcenat },
@@ -327,5 +430,5 @@ const st = stilovi(() => ({
   dno: { borderTopWidth: 1, paddingTop: 10, paddingHorizontal: 12 },
   dnoRed: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, alignItems: 'center', width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
   dopuni: { flexGrow: 1, maxWidth: 360, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26, paddingHorizontal: 22, backgroundColor: B.akcenat },
-  dopuniTekst: { fontSize: 16, fontWeight: '700', color: B.naAkcentu }
+  dopuniTekst: { flexShrink: 1, fontSize: 16, fontWeight: '700', color: B.naAkcentu }
 }));

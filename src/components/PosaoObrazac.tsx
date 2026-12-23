@@ -11,7 +11,7 @@ import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import PanelPretplate from '../ui/PanelPretplate';
-import { B, stilovi } from '../ui/tema';
+import { B, potvrdi, stilovi } from '../ui/tema';
 
 const KATALOG = [
   { opis: 'Keramičke pločice', jed_mere: 'm²', jed_cena: 2500 },
@@ -57,7 +57,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
     valuta: beleska.valuta || ('RSD' as const),
     pdv: beleska.obracunaj_pdv !== false,
     napomene: beleska.napomene || NAPOMENE,
-    stavke: pocetneStavke(beleska)
+    stavke: ((x: Stavka[]) => (x.length ? x : [stavka({})]))(pocetneStavke(beleska)) // prazna stavka pokazuje šta se upisuje
   }));
   const [slusa, setSlusa] = useState(false);
   const [cuje, setCuje] = useState('');
@@ -65,12 +65,13 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
   // Uvek najnovije stanje: govor stiže i dok se pravi PDF
   const oRef = useRef(o);
 
+  const upisana = (s: Stavka) => !!s.opis.trim() || !!citajBroj(s.jed_cena);
   const zaCuvanje = (x: typeof o): Partial<LokalniPodsetnik> => {
     const iznos = x.stavke.reduce((z, s) => z + (Number(s.iznos) || 0), 0);
     const pdv_iznos = x.pdv ? Math.round(iznos * 0.2) : 0;
     return {
       naslov: x.naslov.trim(), valuta: x.valuta, napomene: x.napomene.trim(),
-      stavke: x.stavke.map((s, i) => ({ ...s, br: i + 1, valuta: x.valuta })),
+      stavke: x.stavke.filter(upisana).map((s, i) => ({ ...s, br: i + 1, valuta: x.valuta })),
       iznos, obracunaj_pdv: x.pdv, pdv_procenat: 20, pdv_iznos, ukupno_sa_pdv: iznos + pdv_iznos
     };
   };
@@ -89,7 +90,19 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
       return n;
     })
   });
-  const dodaj = (nove: Partial<StavkaSpecifikacije>[]) => promeni({ stavke: [...oRef.current.stavke, ...nove.map(s => stavka({ ...s, id: undefined }))] });
+  const dodaj = (nove: Partial<StavkaSpecifikacije>[]) => promeni({ stavke: [...oRef.current.stavke.filter(upisana), ...nove.map(s => stavka({ ...s, id: undefined }))] });
+  // Prva stvar koja nedostaje, sa uputstvom šta uraditi
+  const [greska, setGreska] = useState<{ gde: string; tekst: string } | null>(null);
+  const poljaNaziva = useRef<Record<string, TextInput | null>>({});
+  const upozori = (gde: string, tekst: string) => { setGreska({ gde, tekst }); poljaNaziva.current[gde]?.focus(); };
+  const novaPrazna = () => {
+    const bez = oRef.current.stavke.find(s => !s.opis.trim());
+    if (bez) return upozori(bez.id, 'Prvo ovde upišite naziv materijala ili rada, pa dodajte sledeću stavku.');
+    setGreska(null);
+    dodaj([{}]);
+    const id = oRef.current.stavke[oRef.current.stavke.length - 1].id;
+    setTimeout(() => poljaNaziva.current[id]?.focus(), 50);
+  };
 
   const [zakljucano, setZakljucano] = useState(false);
   const diktiraj = async () => {
@@ -119,6 +132,14 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
 
   const pdf = async () => {
     if (!(korisnik && (await StorageService.imaPretplatu()))) return setPonuda(true);
+    const { naslov, stavke } = oRef.current;
+    if (!naslov.trim()) return upozori('naslov', 'Upišite naziv posla. On stoji na vrhu predračuna.');
+    if (!stavke.some(upisana)) return upozori(stavke[0]?.id || 'stavke', 'Upišite bar jedan materijal ili rad, pa napravite predračun.');
+    const bezNaziva = stavke.find(s => upisana(s) && !s.opis.trim());
+    if (bezNaziva) return upozori(bezNaziva.id, 'Ova stavka ima cenu, ali nema naziv. Upišite naziv.');
+    const bezCene = stavke.find(s => s.opis.trim() && !citajBroj(s.jed_cena));
+    if (bezCene && !(await potvrdi('Stavka nema cenu', `„${bezCene.opis.trim()}“ nema upisanu cenu. Napraviti predračun bez nje?`, 'Napravi'))) return;
+    setGreska(null);
     setPraviPdf(true);
     try {
       await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u dokument
@@ -130,45 +151,51 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
     }
   };
 
-  const malo = (s: Stavka, naziv: string, polje: 'kolicina' | 'jed_mere' | 'jed_cena', flex: number) => (
+  const malo = (s: Stavka, naziv: string, natpis: string, primer: string, polje: 'kolicina' | 'jed_mere' | 'jed_cena', flex: number) => (
     <View style={{ flex, minWidth: 0, gap: 4 }}>
-      <Text style={st.maliNaziv}>{naziv}</Text>
+      <Text style={st.nazivPolja}>{natpis}</Text>
       <TextInput
-        style={st.malo} value={String(s[polje] ?? '')} onChangeText={t => izmeni(s.id, { [polje]: t } as any)}
+        style={st.malo} value={polje === 'jed_cena' && !s.jed_cena ? '' : String(s[polje] ?? '')} onChangeText={t => izmeni(s.id, { [polje]: t } as any)}
         keyboardType={polje === 'jed_mere' ? 'default' : 'decimal-pad'} accessibilityLabel={`${naziv}: ${s.opis}`} selectTextOnFocus
+        placeholder={primer} placeholderTextColor={B.nagovestaj}
       />
     </View>
   );
 
   return (
     <View style={{ gap: 22 }}>
-      <Polje naziv="Naziv posla" value={o.naslov} onChangeText={naslov => promeni({ naslov })} placeholder="Na primer: Kupatilo, Petrović" />
+      <Polje naziv="Naziv posla" greska={greska?.gde === 'naslov' ? greska.tekst : undefined} unosRef={r => { poljaNaziva.current.naslov = r; }} value={o.naslov} onChangeText={naslov => { if (greska) setGreska(null); promeni({ naslov }); }} placeholder="Na primer: Kupatilo, Petrović" />
 
       <View style={{ gap: 10 }}>
-        <Text style={st.podnaslov}>Materijal i radovi</Text>
-        {o.stavke.map(s => (
+        <Text style={st.podnaslov} accessibilityRole="header">Materijal i radovi</Text>
+        <Text style={st.pomoc}>Za svaki materijal ili rad upišite naziv, količinu, meru i cenu. Iznos se računa sam.</Text>
+        {greska?.gde === 'stavke' && <Text style={st.greska} accessibilityLiveRegion="polite">{greska.tekst}</Text>}
+        {o.stavke.map((s, i) => (
           <View key={s.id} style={st.stavka}>
-            <View style={st.red}>
-              <TextInput
-                style={st.opis} value={s.opis} onChangeText={opis => izmeni(s.id, { opis })} placeholder="Naziv" multiline scrollEnabled={false}
-                placeholderTextColor={B.nagovestaj} accessibilityLabel="Naziv stavke"
-              />
-              <DugmeIkona ikona="zatvori" naziv={`Ukloni: ${s.opis}`} boja={B.prigusen} onPress={() => promeni({ stavke: oRef.current.stavke.filter(x => x.id !== s.id) })} />
+            <View style={[st.red, { justifyContent: 'space-between' }]}>
+              <Text style={[st.nazivPolja, { flex: 1 }]}>{o.stavke.length > 1 ? `${i + 1}. ` : ''}Naziv materijala ili rada</Text>
+              <DugmeIkona ikona="zatvori" naziv={`Ukloni: ${s.opis || 'prazna stavka'}`} boja={B.prigusen} onPress={() => promeni({ stavke: oRef.current.stavke.filter(x => x.id !== s.id) })} />
             </View>
+            <TextInput
+              ref={r => { poljaNaziva.current[s.id] = r; }}
+              style={[st.opis, greska?.gde === s.id && { borderColor: B.opasno }]} value={s.opis} onChangeText={opis => { if (greska) setGreska(null); izmeni(s.id, { opis }); }}
+              placeholder="Na primer: lepak za pločice" multiline scrollEnabled={false} placeholderTextColor={B.nagovestaj} accessibilityLabel="Naziv materijala ili rada"
+            />
+            {greska?.gde === s.id && <Text style={st.greska} accessibilityLiveRegion="polite">{greska.tekst}</Text>}
             <View style={st.brojevi}>
-              {malo(s, 'Količina', 'kolicina', 3)}
-              {malo(s, 'Mera', 'jed_mere', 3)}
-              {malo(s, 'Cena', 'jed_cena', 4)}
+              {malo(s, 'Količina', 'Količina', '1', 'kolicina', 3)}
+              {malo(s, 'Mera', 'Mera', 'kom, m²', 'jed_mere', 3)}
+              {malo(s, 'Cena', `Cena za 1 ${s.jed_mere || 'kom'}`, `u ${o.valuta}`, 'jed_cena', 4)}
             </View>
-            <Text style={st.iznos}>{cifra(Number(s.iznos) || 0)} {o.valuta}</Text>
+            <View style={st.zbirRed}><Text style={st.pomoc}>Iznos</Text><Text style={st.iznos}>{cifra(Number(s.iznos) || 0)} {o.valuta}</Text></View>
           </View>
         ))}
         {slusa && <Text style={st.cuje} accessibilityLiveRegion="polite">{cuje || 'Slušam. Recite na primer: lepak 1200 kg po 95 dinara.'}</Text>}
         <View style={st.dugmad}>
-          <Dugme tekst="Dodaj stavku" vrsta="sporedno" onPress={() => dodaj([{}])} style={{ flexGrow: 1 }} />
+          <Dugme tekst="Dodaj stavku" vrsta="sporedno" onPress={novaPrazna} style={{ flexGrow: 1 }} />
           <Dugme tekst={slusa ? 'Zaustavi' : 'Diktiraj stavke'} onPress={diktiraj} style={{ flexGrow: 1, ...(slusa ? { backgroundColor: B.snimanje } : {}) }} />
         </View>
-        <Text style={st.maliNaziv}>Često korišćeno</Text>
+        <Text style={st.pomoc}>Često korišćeno, dodirnite da dodate</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.katalog} contentContainerStyle={st.katalogRed} keyboardShouldPersistTaps="handled">
           {KATALOG.map(k => <Cip key={k.opis} tekst={k.opis} onPress={() => dodaj([{ ...k, kolicina: 1, iznos: k.jed_cena }])} />)}
         </ScrollView>
@@ -205,11 +232,13 @@ const st = stilovi(() => ({
   podnaslov: { fontSize: 18, fontWeight: '700', color: B.tekst },
   stavka: { backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija, borderRadius: 14, padding: 12, gap: 8 },
   red: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  opis: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 17, fontWeight: '600', color: B.tekst, paddingVertical: 10, ...Platform.select({ web: { fieldSizing: 'content', resize: 'none', outlineStyle: 'none' } as any, default: {} }) },
-  brojevi: { flexDirection: 'row', gap: 8 },
+  opis: { width: '100%', minHeight: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 10, backgroundColor: B.podloga, paddingHorizontal: 12, fontSize: 17, fontWeight: '600', color: B.tekst, paddingVertical: 11, ...Platform.select({ web: { fieldSizing: 'content', resize: 'none' } as any, default: {} }) },
+  brojevi: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  pomoc: { fontSize: 14, lineHeight: 20, color: B.prigusen },
+  greska: { fontSize: 15, lineHeight: 21, color: B.opasno },
   uzPretplatu: { fontSize: 14, color: B.prigusen, textAlign: 'center', marginTop: -12 },
-  maliNaziv: { fontSize: 13, color: B.prigusen },
-  malo: { width: '100%', height: 44, borderRadius: 10, backgroundColor: B.podloga, paddingHorizontal: 10, fontSize: 16, color: B.tekst },
+  nazivPolja: { fontSize: 14, fontWeight: '600', color: B.tekst },
+  malo: { width: '100%', height: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 10, backgroundColor: B.podloga, paddingHorizontal: 10, fontSize: 16, color: B.tekst },
   iznos: { fontSize: 17, fontWeight: '700', color: B.tekst, textAlign: 'right' },
   cuje: { fontSize: 18, lineHeight: 26, color: B.tekst },
   dugmad: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
