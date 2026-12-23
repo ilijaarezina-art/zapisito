@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
 import { posaljiPoruku } from '../services/deljenje';
+import { dopuniTermin } from '../services/parser';
 import { opisPodsetnika } from '../services/podsetnikLogika';
-import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
+import { ObrazacProps, Polje, PRIMER_TERMINA } from '../screens/ObrazacScreen';
 import { podesavanja } from '../services/podesavanja';
 import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme } from '../ui/Dugmad';
@@ -10,7 +11,7 @@ import { B, stilovi } from '../ui/tema';
 
 const DANI = ['Danas', 'Sutra', 'Prekosutra'];
 
-export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: ObrazacProps) {
+export default function TerminObrazac({ beleska, onIzmena, onPodsetnik, primac }: ObrazacProps) {
   const [p, setP] = useState({
     klijent_ime: beleska.klijent_ime || '',
     klijent_telefon: beleska.klijent_telefon || '',
@@ -21,8 +22,12 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
   const [fali, setFali] = useState(false);
   const termin = p.rok_datum ? new Date(p.rok_datum) : null;
 
+  const pRef = useRef(p); // govor stiže i između dva iscrtavanja
+  const pocetno = useRef(p);
+
   const promeni = (deo: Partial<typeof p>) => {
-    const n = { ...p, ...deo };
+    const n = { ...pRef.current, ...deo };
+    pRef.current = n;
     setP(n);
     onIzmena({
       klijent_ime: n.klijent_ime.trim(),
@@ -32,6 +37,11 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
       rok_datum: n.rok_datum,
       ...(deo.klijent_ime === undefined ? {} : { naslov: n.klijent_ime.trim() ? `Termin: ${n.klijent_ime.trim()}` : 'Zakazan termin' })
     });
+  };
+  // Svaka pauza ponovo čita sve izgovoreno, jer ime i vreme mogu da stignu u odvojenim rečenicama
+  primac.current = (stavka, sve) => {
+    if (stavka === sve) pocetno.current = pRef.current;
+    promeni(dopuniTermin(pocetno.current, sve));
   };
   const naTermin = (d: Date | null) => promeni({ rok_datum: d ? d.toISOString() : null });
   const zaDana = (n: number) => {
@@ -49,6 +59,7 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
 
   return (
     <View style={st.obrazac}>
+      <Text style={st.uputstvo}>Popunite polja, ili dodirnite „Govori“. {PRIMER_TERMINA}</Text>
       <Polje naziv="Ime i prezime klijenta" placeholder="Na primer: Jovan Petrović" value={p.klijent_ime} onChangeText={klijent_ime => promeni({ klijent_ime })} />
       <View style={st.grupa}>
         <View style={st.red}>
@@ -78,6 +89,7 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
 
 const st = stilovi(() => ({
   obrazac: { gap: 22 },
+  uputstvo: { fontSize: 15, lineHeight: 22, color: B.tekst, backgroundColor: B.akcenatSvetli, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
   greska: { fontSize: 15, lineHeight: 21, color: B.opasno },
   grupa: { gap: 10 },
   red: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },

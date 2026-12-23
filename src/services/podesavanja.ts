@@ -4,8 +4,8 @@ import type { Redosled } from './pregled';
 import { POCETNO_PROBA } from './pretplata';
 import type { TipBeleske } from './storage';
 
-/** Šta može da se snima: vrste beležaka, i zapisnik i lista koji su beleške sa svojim rasporedom. */
-export type VrstaSnimanja = TipBeleske | 'zapisnik' | 'lista';
+/** Šta može da se napravi: tipovi beležaka, i zapisnik i lista koji su beleške sa svojim rasporedom. */
+export type Vrsta = TipBeleske | 'zapisnik' | 'lista';
 
 /** Podešavanja važe za ovaj uređaj i ne šalju se na server. */
 export interface Podesavanja {
@@ -22,7 +22,6 @@ export interface Podesavanja {
   zavrseneNaKraj: boolean;
   /** Sekunde tišine posle kojih počinje nova stavka. */
   pauza: 2 | 3 | 5;
-  tipSnimanja: VrstaSnimanja;
   /** Minuti od ponoći. */
   jutro: number;
   vece: number;
@@ -34,12 +33,12 @@ export interface Podesavanja {
 
 const POCETNA: Podesavanja = {
   tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', grupisanje: 'kategorije', skupljene: '', redosled: 'pravljenje',
-  zavrseneNaKraj: true, pauza: 3, tipSnimanja: 'beleska', jutro: 540, vece: 1200, ponudaSklonjena: 0,
+  zavrseneNaKraj: true, pauza: 3, jutro: 540, vece: 1200, ponudaSklonjena: 0,
   brojProba: POCETNO_PROBA
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
   tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'], grupisanje: ['kategorije', 'zajedno'],
-  redosled: ['pravljenje', 'izmena', 'naziv'], pauza: [2, 3, 5], tipSnimanja: ['beleska', 'zapisnik', 'lista', 'nabavka', 'posao', 'zakazano']
+  redosled: ['pravljenje', 'izmena', 'naziv'], pauza: [2, 3, 5]
 };
 const KLJUC = 'zapisito_podesavanja_v1';
 

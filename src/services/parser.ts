@@ -411,3 +411,21 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
 
   return rez;
 }
+
+export interface PoljaTermina { klijent_ime: string; klijent_telefon: string; lokacija: string; opis_zadatka: string; rok_datum: string | null }
+
+/** Šta izgovoreno menja u terminu. Ime i adresa koji su već upisani ostaju, a opis se dopunjava. */
+export function dopuniTermin(p: PoljaTermina, tekst: string): Partial<PoljaTermina> {
+  const r = parsirajTekst(tekst, 'zakazano');
+  const imao = p.klijent_ime.trim();
+  // Kad klijent već postoji, prva reč ("poneti merdevine") nije ime nego deo opisa
+  const uOpis = imao && r.klijent_ime && !imao.toLowerCase().includes(r.klijent_ime.toLowerCase());
+  const opis = uOpis ? `${r.klijent_ime} ${r.opis_zadatka.charAt(0).toLowerCase()}${r.opis_zadatka.slice(1)}`.trim() : r.opis_zadatka;
+  return {
+    ...(!imao && r.klijent_ime ? { klijent_ime: r.klijent_ime } : {}),
+    ...(r.klijent_telefon ? { klijent_telefon: r.klijent_telefon } : {}),
+    ...(!p.lokacija.trim() && r.lokacija ? { lokacija: r.lokacija } : {}),
+    ...(r.rok_datum ? { rok_datum: r.rok_datum } : {}),
+    ...(opis ? { opis_zadatka: [p.opis_zadatka.trim(), opis].filter(Boolean).join('\n') } : {})
+  };
+}

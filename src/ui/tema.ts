@@ -1,6 +1,6 @@
 import * as SystemUI from 'expo-system-ui';
 import { Alert, Appearance, Platform, StyleSheet } from 'react-native';
-import { naPromenuPodesavanja, osveziPrikaz, podesavanja, VrstaSnimanja } from '../services/podesavanja';
+import { naPromenuPodesavanja, osveziPrikaz, podesavanja } from '../services/podesavanja';
 import type { TipBeleske } from '../services/storage';
 
 const SVETLA = {
@@ -120,18 +120,11 @@ export function stilovi<T extends StyleSheet.NamedStyles<T> | StyleSheet.NamedSt
   return r;
 }
 
-export const TIPOVI: { tip: TipBeleske; naziv: string; opis: string }[] = [
-  { tip: 'beleska', naziv: 'Beleška', opis: 'Pričajte slobodno. Recite i: podseti me sutra u 10.' },
-  { tip: 'nabavka', naziv: 'Nabavka', opis: 'Na primer: 2 hleba, mleko 1 litar, kafa 200 grama' },
-  { tip: 'posao', naziv: 'Posao', opis: 'Na primer: lepak 1200 kg po 95 dinara' },
-  { tip: 'zakazano', naziv: 'Termin', opis: 'Na primer: Jovan Petrović, 064 123 4567, sutra u 10, krečenje' }
-];
-/** Isti redosled kao „Napravi novo“ na početnom ekranu. */
-export const VRSTE: { vrsta: VrstaSnimanja; tip: TipBeleske; naziv: string; opis: string }[] = [
-  { vrsta: 'beleska', ...TIPOVI[0] },
-  { vrsta: 'zapisnik', tip: 'beleska', naziv: 'Zapisnik', opis: 'Recite naziv dela, pa sadržaj. Na primer: prisutni Marko i Ana, teme rokovi, dogovoreno početak u ponedeljak, zaduženja Marko naručuje materijal' },
-  { vrsta: 'lista', tip: 'beleska', naziv: 'Lista', opis: 'Recite prvu stavku, napravite pauzu, pa recite sledeću' },
-  { vrsta: 'nabavka', ...TIPOVI[1] }, { vrsta: 'posao', ...TIPOVI[2] }, { vrsta: 'zakazano', ...TIPOVI[3] }
+const TIPOVI: { tip: TipBeleske; naziv: string }[] = [
+  { tip: 'beleska', naziv: 'Beleška' },
+  { tip: 'nabavka', naziv: 'Nabavka' },
+  { tip: 'posao', naziv: 'Posao' },
+  { tip: 'zakazano', naziv: 'Termin' }
 ];
 export const pauzaRecima = () => `${podesavanja().pauza} ${podesavanja().pauza === 5 ? 'sekundi' : 'sekunde'}`;
 export const nazivTipa = (t: TipBeleske) => TIPOVI.find(x => x.tip === t)!.naziv;

@@ -76,3 +76,11 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 
 - Pauza (početno 3 s, menja se u Podešavanjima) važi za svaki unos glasom. Meri se od poslednje nove reči; mesto pauze se pamti i kad prepoznavanje sve potvrdi odjednom (`oznaciPauzu`, `saGranicama` u `diktat.ts`).
 - Polja zapisnika: svaki red je posebna stavka, sa „Dodaj stavku“ i dugmetom za uklanjanje. U bazi je i dalje jedna stavka sa više redova.
+
+## 1.0.27: jedno „Novo“, jedan izbor vrste, pa unos
+
+- Početni ekran je samo za pregled: pretraga, kategorije i jedno dugme „Novo“. Vrsta se bira samo u panelu „Šta pravite?“ (`PanelSablona`).
+- Uklonjeni su: dugmad „Napravi novo“, olovka, „Snimi“, ekran `SnimanjeScreen`, red sa nazivima kategorija i podešavanje „Snimanje počinje kao“. Ne vraćati drugi put do istog izbora.
+- Glas je na samom ekranu unosa, svuda isto dugme „Govori“ (`src/ui/Govor.tsx`). Zapisnik ga ima pored svakog polja. Termin se popunjava kroz `dopuniTermin`, posle svake pauze.
+- Probna snimanja posla i termina proverava `ObrazacScreen`.
+- „Još“ više ne ponavlja opcije iz „Podeli“.

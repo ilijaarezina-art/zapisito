@@ -23,13 +23,11 @@ export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZa
     </View>
   );
   return (
-    <Panel naslov="Nova beleška" onZatvori={onZatvori}>
-      {red('prazna', 'Prazna beleška', 'Slobodan tekst', onPrazna)}
+    <Panel naslov="Šta pravite?" onZatvori={onZatvori}>
+      {red('prazna', 'Beleška', 'Slobodan tekst', onPrazna)}
       {UGRADJENI.map(s => red(s.naziv, s.naziv, s.opis, () => onIzaberi(s.napravi(new Date()))))}
-      <Text style={st.odeljak}>Moji šabloni</Text>
-      {moji.length
-        ? moji.map(s => red(s.uuid_lokalni, s.naslov || 'Šablon', (s.stavke || []).map(x => x.opis).filter(Boolean).join(', '), () => onIzaberi(osnovaOd(s)), () => onObrisi(s)))
-        : <Text style={st.opis}>Otvorite belešku koju često ponavljate i u meniju izaberite „Sačuvaj kao šablon“.</Text>}
+      {moji.length > 0 && <Text style={st.odeljak}>Moji šabloni</Text>}
+      {moji.map(s => red(s.uuid_lokalni, s.naslov || 'Šablon', (s.stavke || []).map(x => x.opis).filter(Boolean).join(', '), () => onIzaberi(osnovaOd(s)), () => onObrisi(s)))}
     </Panel>
   );
 }

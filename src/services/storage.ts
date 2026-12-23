@@ -1,8 +1,7 @@
-import type { VrstaSnimanja } from './podesavanja';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { BeleskeBaza } from './beleskeBaza';
-import { novaStavka, stavkeIzTeksta, tekstIzStavki } from './pregled';
+import { novaStavka, stavkeIzTeksta } from './pregled';
 import { Brisanje, OdgovorSync, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
 import { pretplataVazi } from './pretplata';
 import { isto, saOznakama, slika, Slika, spoji } from './spajanje';
@@ -74,14 +73,8 @@ export interface LokalniPodsetnik {
   izKopije?: boolean;
 }
 
-export interface Nacrt {
-  tekst: string;
-  tip: TipBeleske;
-  /** Zapisnik ili lista: beleška sa svojim rasporedom. */
-  vrsta?: VrstaSnimanja;
-  /** Dopuna postojeće beleške, a ne nova. */
-  dopunaZa?: string;
-}
+/** Nedovršeno snimanje iz verzija pre 1.0.27. */
+export interface Nacrt { tekst: string }
 
 export interface LicencaCache {
   token_active: number;
@@ -157,7 +150,7 @@ async function aktivniVlasnik(): Promise<number | null> {
 }
 
 /** "2 hleba" postaje hleb, količina 2. Red koji parser ne razume ostaje kako je izgovoren. */
-function stavkeNabavke(tekst: string): StavkaSpecifikacije[] {
+export function stavkeNabavke(tekst: string): StavkaSpecifikacije[] {
   return tekst.split('\n').filter(r => r.trim()).flatMap(r => {
     const p = parsirajTekst(r, 'nabavka').stavke;
     return p?.length ? p.map(s => ({ ...s, id: undefined, kupljeno: false })) : stavkeIzTeksta(r);
@@ -261,16 +254,6 @@ export const StorageService = {
     });
   },
 
-  async dopuniBelesku(uuid: string, tekst: string): Promise<boolean> {
-    return redom(async () => {
-      const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
-      if (!b) return false;
-      const stavke = [...saOznakama(b.stavke).filter(s => s.opis.trim()), ...(b.tip_zabelezke === 'nabavka' ? stavkeNabavke(tekst) : stavkeIzTeksta(tekst))];
-      await BeleskeBaza.upisi([izmenjena(b, { stavke: saOznakama(stavke), sirovi_tekst: tekstIzStavki(stavke) })], stareBeleske);
-      return true;
-    });
-  },
-
   async obrisiPodsetnik(uuid: string): Promise<void> {
     return redom(async () => {
       const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
@@ -312,7 +295,6 @@ export const StorageService = {
 
   // ---------------- Nacrt (nedovršen unos) ----------------
   getNacrt: () => citajJson<Nacrt | null>(STORAGE_KEYS.NACRT, null),
-  sacuvajNacrt: (n: Nacrt) => AsyncStorage.setItem(STORAGE_KEYS.NACRT, JSON.stringify(n)),
   obrisiNacrt: () => AsyncStorage.removeItem(STORAGE_KEYS.NACRT),
 
   // ---------------- Prijava i odjava ----------------

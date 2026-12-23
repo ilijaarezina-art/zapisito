@@ -6,8 +6,9 @@ import { proveriAzuriranje } from './src/services/azuriranje';
 import { ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
 import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
 import { tipBeleske } from './src/services/pregled';
-import { KorisnikCache, LokalniPodsetnik, Nacrt, StorageService, TipBeleske } from './src/services/storage';
+import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from './src/services/storage';
 import { SyncService } from './src/services/sync';
+import { VoiceService } from './src/services/voiceService';
 import AdminScreen from './src/screens/AdminScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import BeleskaScreen from './src/screens/BeleskaScreen';
@@ -15,13 +16,11 @@ import NalogScreen from './src/screens/NalogScreen';
 import ObrazacScreen from './src/screens/ObrazacScreen';
 import PodesavanjaScreen from './src/screens/PodesavanjaScreen';
 import PocetnaScreen from './src/screens/PocetnaScreen';
-import SnimanjeScreen from './src/screens/SnimanjeScreen';
 import { Dugme, DugmeIkona } from './src/ui/Dugmad';
 import { B, jeTamna, stilovi } from './src/ui/tema';
 
 type Ekran =
   | { ime: 'pocetna' }
-  | { ime: 'snimanje'; nacrt: Nacrt | null }
   | { ime: 'beleska'; uuid: string | null }
   | { ime: 'obrazac'; uuid: string }
   | { ime: 'nalog' }
@@ -42,8 +41,10 @@ export default function App() {
   useEffect(() => {
     Promise.all([StorageService.getKorisnik(), StorageService.getNacrt(), ucitajPodesavanja()]).then(([k, nacrt]) => {
       setKorisnik(k);
-      // Aplikacija je ugašena usred diktiranja: vrati nedovršen unos
-      if (nacrt?.tekst.trim()) idiNa({ ime: 'snimanje', nacrt });
+      // Nedovršeno snimanje iz verzija pre 1.0.27 postaje obična beleška
+      if (nacrt?.tekst.trim()) {
+        StorageService.napraviBelesku(nacrt.tekst).then(async b => { await StorageService.obrisiNacrt(); idiNa({ ime: 'beleska', uuid: b.uuid_lokalni }); });
+      }
       setSpremno(true);
       SyncService.osveziPodesavanja();
       proveriAzuriranje();
@@ -102,7 +103,7 @@ export default function App() {
   const naNalog = useCallback(() => idiNa({ ime: 'nalog' }), [idiNa]);
   const naPrijavu = useCallback(() => idiNa({ ime: 'prijava' }), [idiNa]);
 
-  // Dodir na podsetnik otvara belešku, ali nikad ne prekida snimanje koje traje
+  // Dodir na podsetnik otvara belešku, a ono što se upravo diktira se prvo sačuva
   const [cekaUuid, setCekaUuid] = useState<string | null>(null);
   const [stigli, setStigli] = useState<LokalniPodsetnik[]>([]);
   useEffect(() => {
@@ -111,11 +112,11 @@ export default function App() {
     return () => { a(); b(); };
   }, []);
   useEffect(() => {
-    if (!cekaUuid || !spremno || ekran.ime === 'snimanje') return;
+    if (!cekaUuid || !spremno) return;
     setCekaUuid(null);
     setStigli(l => l.filter(x => x.uuid_lokalni !== cekaUuid));
-    StorageService.getPodsetnik(cekaUuid).then(b => { if (b && !b.meta?.obrisana) naBelesku(b.uuid_lokalni, tipBeleske(b)); });
-  }, [cekaUuid, spremno, ekran.ime, naBelesku]);
+    VoiceService.zaustavi().then(() => StorageService.getPodsetnik(cekaUuid)).then(b => { if (b && !b.meta?.obrisana) naBelesku(b.uuid_lokalni, tipBeleske(b)); });
+  }, [cekaUuid, spremno, naBelesku]);
 
   if (!spremno) return <View style={st.koren} />;
   const naVrhu = ekran.ime === 'pocetna';
@@ -133,11 +134,6 @@ export default function App() {
           key={korisnik?.id ?? 'bez-naloga'}
           korisnik={korisnik}
           aktivan={naVrhu}
-          onSnimi={async () => {
-            // Nedovršen unos se nastavlja i kad je korisnik usput otišao da pogleda pretplatu
-            const n = await StorageService.getNacrt();
-            idiNa({ ime: 'snimanje', nacrt: n?.tekst.trim() ? n : null });
-          }}
           onNova={() => idiNa({ ime: 'beleska', uuid: null })}
           onBeleska={naBelesku}
           onNalog={naNalog}
@@ -148,21 +144,7 @@ export default function App() {
       </View>
       {!naVrhu && (
         <View key={redni} style={[StyleSheet.absoluteFill, st.koren]}>
-          {ekran.ime === 'snimanje' && (
-            <SnimanjeScreen
-              nacrt={ekran.nacrt}
-              onGotovo={naBelesku}
-              onOdustani={() => (ekran.nacrt?.dopunaZa ? naBelesku(ekran.nacrt.dopunaZa, 'beleska') : naPocetnu())}
-              onPretplata={naNalog}
-            />
-          )}
-          {ekran.ime === 'beleska' && (
-            <BeleskaScreen
-              uuid={ekran.uuid}
-              onNazad={naPocetnu}
-              onDopuni={uuid => idiNa({ ime: 'snimanje', nacrt: { tekst: '', tip: 'beleska', dopunaZa: uuid } })}
-            />
-          )}
+          {ekran.ime === 'beleska' && <BeleskaScreen uuid={ekran.uuid} onNazad={naPocetnu} />}
           {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} onPretplata={naNalog} />}
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />

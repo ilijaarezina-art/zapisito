@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { htmlBeleske, htmlPredracuna, izvozTeksta, napraviKopiju, nazivFajla, procitajKopiju, tekstBeleske, zaNaplatu } from '../src/services/dokumenti.ts';
-import { bezPraznihRedova, jeZapisnik, kategorija, osnovaOd, poKategorijama, poljeZapisnika, prazna, UGRADJENI, upisiPolje, zapisnikIzTeksta } from '../src/services/sabloni.ts';
+import { bezPraznihRedova, jeZapisnik, kategorija, osnovaOd, poKategorijama, poljeZapisnika, prazna, UGRADJENI, upisiPolje } from '../src/services/sabloni.ts';
 const b = x => ({ uuid_lokalni: 'local_1', sirovi_tekst: '', naslov: '', klijent_ime: '', lokacija: '', iznos: 0, valuta: 'RSD', je_kapara: false, rok_datum: null, opis_zadatka: '', je_zavrseno: false, kreirano_na_uredjaju: '2026-12-23T10:00:00.000Z', is_synced: true, vlasnik_id: 7, server_id: 3, tip_zabelezke: 'beleska', ...x });
 const s = (opis, x = {}) => ({ opis, iznos: 0, valuta: 'RSD', kupljeno: false, ...x });
 const posao = b({ tip_zabelezke: 'posao', naslov: 'Kupatilo', iznos: 1000, obracunaj_pdv: true, pdv_procenat: 20, pdv_iznos: 200, ukupno_sa_pdv: 1200, stavke: [s('Fug <b>masa</b>', { kolicina: 2, jed_mere: 'kg', jed_cena: 500, iznos: 1000 })] });
@@ -42,16 +42,8 @@ test('sabloni', () => {
   assert.ok(prazna(sab('Lista'))); assert.ok(prazna(sab('Zapisnik'))); assert.ok(!prazna(b({ sirovi_tekst: 'staro' })));
 });
 test('zapisnik: polja i snimljen tekst', () => {
-  const d = new Date(2026, 11, 23);
   assert.deepEqual(poljeZapisnika(upisiPolje('Prisutni', 'Marko\nAna')), { naziv: 'Prisutni', vrednost: 'Marko\nAna' });
   assert.equal(poljeZapisnika('Prisutni su svi'), null); assert.equal(jeZapisnik([{ opis: 'Teme: x' }]), false);
-  const v = t => zapisnikIzTeksta(t, d).stavke.map(s => s.opis);
-  assert.deepEqual(v('prisutni Marko i Ana teme rokovi i cene dogovoreno je da počinjemo u ponedeljak zaduženja Marko naručuje materijal'),
-    ['Prisutni: Marko i Ana', 'Teme: Rokovi i cene', 'Dogovoreno: Počinjemo u ponedeljak', 'Zaduženja i rokovi: Marko naručuje materijal']);
-  assert.deepEqual(v('sastanak u firmi\nprisutni su Marko\nAna'), ['Prisutni: Marko\nAna', 'Teme: ', 'Dogovoreno: ', 'Zaduženja i rokovi: ', 'Sastanak u firmi']);
-  assert.deepEqual(v('samo običan tekst').slice(4), ['Samo običan tekst']);
-  const z = zapisnikIzTeksta('teme budžet', d);
-  assert.ok(jeZapisnik(z.stavke)); assert.ok(!prazna({ ...z, rok_datum: null, iznos: 0 }));
 });
 test('prazni redovi zapisnika se ne cuvaju', () => {
   assert.equal(bezPraznihRedova('Dogovoreno: a\n\nb\n'), 'Dogovoreno: a\nb');

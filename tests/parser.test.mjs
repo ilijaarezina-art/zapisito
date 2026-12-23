@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsirajTekst } from '../src/services/parser.ts';
+import { dopuniTermin, parsirajTekst } from '../src/services/parser.ts';
 const rok = t => new Date(parsirajTekst(t, 'zakazano').rok_datum);
 const zaDana = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toDateString(); };
 test('sutra i prekosutra', () => { assert.equal(rok('sutra krečenje').toDateString(), zaDana(1)); assert.equal(rok('prekosutra krečenje').toDateString(), zaDana(2)); });
@@ -38,4 +38,13 @@ test('termin: klijent i ostatak', () => {
   }
   assert.equal(rok('Marko sutra u 5 popodne').getHours(), 17);
   assert.equal(rok('Petar u subotu ujutro').getHours(), 9);
+});
+test('termin se dopunjava glasom', () => {
+  const p = { klijent_ime: '', klijent_telefon: '', lokacija: '', opis_zadatka: '', rok_datum: null };
+  const prvo = dopuniTermin(p, 'Jovan Petrović, 064 123 4567, sutra u 10, krečenje');
+  assert.equal(prvo.klijent_ime, 'Jovan Petrović'); assert.equal(prvo.klijent_telefon, '0641234567');
+  assert.equal(new Date(prvo.rok_datum).getHours(), 10); assert.equal(prvo.opis_zadatka, 'Krečenje');
+  const jos = dopuniTermin({ ...p, ...prvo }, 'poneti merdevine');
+  assert.deepEqual(jos, { opis_zadatka: 'Krečenje\nPoneti merdevine' });
+  assert.deepEqual(Object.keys(dopuniTermin({ ...p, ...prvo }, 'Jovan sutra u 11')), ['rok_datum']);
 });

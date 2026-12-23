@@ -2,12 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { parsirajTekst } from '../services/parser';
 import { PdfService } from '../services/pdfService';
-import { podesavanja } from '../services/podesavanja';
-import { smeSnimanje, snimanjeZakljucano, trosiProbu } from '../services/pretplata';
 import { citajBroj, novaStavka } from '../services/pregled';
 import { LokalniPodsetnik, StavkaSpecifikacije, StorageService } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
-import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
+import { ObrazacProps, Polje, PRIMER_POSLA } from '../screens/ObrazacScreen';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import PanelPretplate from '../ui/PanelPretplate';
@@ -51,7 +49,7 @@ function pocetneStavke(b: LokalniPodsetnik): Stavka[] {
 
 const cifra = (n: number) => n.toLocaleString('sr-RS');
 
-export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata }: ObrazacProps) {
+export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata, primac }: ObrazacProps) {
   const [o, setO] = useState(() => ({
     naslov: beleska.naslov || beleska.opis_zadatka || '',
     valuta: beleska.valuta || ('RSD' as const),
@@ -59,9 +57,6 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
     napomene: beleska.napomene || NAPOMENE,
     stavke: ((x: Stavka[]) => (x.length ? x : [stavka({})]))(pocetneStavke(beleska)) // prazna stavka pokazuje šta se upisuje
   }));
-  const [slusa, setSlusa] = useState(false);
-  const [cuje, setCuje] = useState('');
-  const [cujeSe, setCujeSe] = useState(false); // mikrofon je stvarno otvoren
   const [praviPdf, setPraviPdf] = useState(false);
   // Uvek najnovije stanje: govor stiže i dok se pravi PDF
   const oRef = useRef(o);
@@ -105,29 +100,11 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
     setTimeout(() => poljaNaziva.current[id]?.focus(), 50);
   };
 
-  const [zakljucano, setZakljucano] = useState(false);
-  const diktiraj = async () => {
-    if (slusa) { await VoiceService.zaustavi(); return; }
-    const ima = await StorageService.imaPretplatu();
-    if (!smeSnimanje('posao', ima, await StorageService.getProbe(), podesavanja().brojProba, beleska.uuid_lokalni)) return setZakljucano(true);
-    setCujeSe(false);
-    setSlusa(true);
-    setCuje('');
-    await VoiceService.diktiraj({
-      onPocetak: () => setCujeSe(true),
-      onPromena: s => { if (s.tekucaStavka) setCuje(s.tekucaStavka); },
-      onStavka: t => {
-        if (trosiProbu('posao', ima)) StorageService.iskoristiProbu(beleska.uuid_lokalni); // jedan posao troši najviše jednu
-        const prepoznate = parsirajTekst(t, 'posao').stavke;
-        // Ako cena ili količina nisu prepoznate, izgovoreno se upisuje kako jeste
-        dodaj(prepoznate?.length ? prepoznate : [{ opis: t.charAt(0).toUpperCase() + t.slice(1) }]);
-        setCuje('');
-      },
-      onGreska: (_k, poruka) => { setSlusa(false); setCuje(''); Alert.alert('Mikrofon', poruka); },
-      onKraj: () => { setSlusa(false); setCuje(''); }
-    });
+  primac.current = t => {
+    const prepoznate = parsirajTekst(t, 'posao').stavke;
+    // Ako cena ili količina nisu prepoznate, izgovoreno se upisuje kako jeste
+    dodaj(prepoznate?.length ? prepoznate : [{ opis: t.charAt(0).toUpperCase() + t.slice(1) }]);
   };
-  useEffect(() => () => VoiceService.prekini(), []);
 
   const [pretplata, setPretplata] = useState<boolean | null>(null);
   const [ponuda, setPonuda] = useState(false);
@@ -171,7 +148,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
 
       <View style={{ gap: 10 }}>
         <Text style={st.podnaslov} accessibilityRole="header">Materijal i radovi</Text>
-        <Text style={st.pomoc}>Za svaki materijal ili rad upišite naziv, količinu, meru i cenu. Iznos se računa sam.</Text>
+        <Text style={st.pomoc}>Za svaki materijal ili rad upišite naziv, količinu, meru i cenu, ili dodirnite „Govori“. {PRIMER_POSLA} Iznos se računa sam.</Text>
         {greska?.gde === 'stavke' && <Text style={st.greska} accessibilityLiveRegion="polite">{greska.tekst}</Text>}
         {o.stavke.map((s, i) => (
           <View key={s.id} style={st.stavka}>
@@ -193,10 +170,8 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
             <View style={st.zbirRed}><Text style={st.pomoc}>Iznos</Text><Text style={st.iznos}>{cifra(Number(s.iznos) || 0)} {o.valuta}</Text></View>
           </View>
         ))}
-        {slusa && <Text style={st.cuje} accessibilityLiveRegion="polite">{cuje || (cujeSe ? 'Slušam. Recite na primer: lepak 1200 kg po 95 dinara.' : 'Sačekajte, uključujem mikrofon...')}</Text>}
         <View style={st.dugmad}>
           <Dugme tekst="Dodaj stavku" vrsta="sporedno" onPress={novaPrazna} style={{ flexGrow: 1 }} />
-          <Dugme tekst={slusa ? 'Zaustavi' : 'Diktiraj stavke'} onPress={diktiraj} style={{ flexGrow: 1, ...(slusa ? { backgroundColor: B.snimanje } : {}) }} />
         </View>
         <Text style={st.pomoc}>Često korišćeno, dodirnite da dodate</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.katalog} contentContainerStyle={st.katalogRed} keyboardShouldPersistTaps="handled">
@@ -219,7 +194,6 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
       <Polje naziv="Napomene za klijenta" value={o.napomene} onChangeText={napomene => promeni({ napomene })} multiline />
       <Dugme tekst={praviPdf ? 'Pravi se PDF...' : 'Napravi predračun u PDF-u'} onemoguceno={praviPdf} onPress={pdf} />
       {pretplata === false && <Text style={st.uzPretplatu}>Predračun u PDF-u je deo pretplate.</Text>}
-      {zakljucano && <PanelPretplate {...snimanjeZakljucano(podesavanja().brojProba)} onVise={onPretplata} onZatvori={() => setZakljucano(false)} />}
       {ponuda && (
         <PanelPretplate
           naslov="Predračun u PDF-u je deo pretplate"
@@ -243,7 +217,6 @@ const st = stilovi(() => ({
   nazivPolja: { fontSize: 14, fontWeight: '600', color: B.tekst },
   malo: { width: '100%', height: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 10, backgroundColor: B.podloga, paddingHorizontal: 10, fontSize: 16, color: B.tekst },
   iznos: { fontSize: 17, fontWeight: '700', color: B.tekst, textAlign: 'right' },
-  cuje: { fontSize: 18, lineHeight: 26, color: B.tekst },
   dugmad: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   katalog: { flexGrow: 0, marginHorizontal: -16 },
   katalogRed: { gap: 8, paddingHorizontal: 16, paddingVertical: 4 },

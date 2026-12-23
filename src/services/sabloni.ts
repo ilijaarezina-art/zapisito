@@ -1,4 +1,4 @@
-import type { VrstaSnimanja } from './podesavanja';
+import type { Vrsta } from './podesavanja';
 import type { LokalniPodsetnik } from './storage';
 
 export type Osnova = Partial<LokalniPodsetnik>;
@@ -7,10 +7,10 @@ const stavka = (opis: string) => ({ opis, iznos: 0, valuta: 'RSD' as const, kupl
 
 /** Delovi zapisnika. U belešci su stavke "Prisutni: ...", pa deljenje, PDF i pretraga rade bez izuzetaka. */
 export const POLJA_ZAPISNIKA = [
-  { naziv: 'Prisutni', primer: 'Na primer: Marko, Ana, Jovan', reci: 'prisutni(?:\\s+su)?' },
-  { naziv: 'Teme', primer: 'O čemu se razgovaralo', reci: 'tem[ae](?:\\s+(?:su|je))?' },
-  { naziv: 'Dogovoreno', primer: 'Šta je odlučeno', reci: 'dogovoreno(?:\\s+je(?:\\s+da)?)?' },
-  { naziv: 'Zaduženja i rokovi', primer: 'Ko šta radi i do kada', reci: 'zaduženj[ae](?:\\s+i\\s+rokovi)?' }
+  { naziv: 'Prisutni', primer: 'Na primer: Marko, Ana, Jovan' },
+  { naziv: 'Teme', primer: 'O čemu se razgovaralo' },
+  { naziv: 'Dogovoreno', primer: 'Šta je odlučeno' },
+  { naziv: 'Zaduženja i rokovi', primer: 'Ko šta radi i do kada' }
 ];
 
 /** Naziv i sadržaj polja zapisnika, ili null ako je stavka običan tekst. */
@@ -26,13 +26,13 @@ export function bezPraznihRedova(opis: string): string {
 }
 export const jeZapisnik = (stavke: { opis: string }[]) => stavke.filter(s => poljeZapisnika(s.opis || '')).length > 1;
 
-/** Kategorije na početnom ekranu, istim redom kao dugmad „Napravi novo“. */
-export const KATEGORIJE: { vrsta: VrstaSnimanja; naziv: string }[] = [
+/** Kategorije na početnom ekranu, istim redom kao u izboru „Novo“. */
+export const KATEGORIJE: { vrsta: Vrsta; naziv: string }[] = [
   { vrsta: 'beleska', naziv: 'Beleške' }, { vrsta: 'zapisnik', naziv: 'Zapisnici' }, { vrsta: 'lista', naziv: 'Liste' },
   { vrsta: 'nabavka', naziv: 'Nabavke' }, { vrsta: 'posao', naziv: 'Poslovi' }, { vrsta: 'zakazano', naziv: 'Termini' }
 ];
 /** Zapisnik i lista nemaju svoj tip u bazi, prepoznaju se po sadržaju. */
-export function kategorija(b: LokalniPodsetnik): VrstaSnimanja {
+export function kategorija(b: LokalniPodsetnik): Vrsta {
   const tip = b.tip_zabelezke || 'posao';
   if (tip !== 'beleska') return tip;
   return jeZapisnik(b.stavke || []) ? 'zapisnik' : b.meta?.kucice ? 'lista' : 'beleska';
@@ -41,25 +41,8 @@ export function kategorija(b: LokalniPodsetnik): VrstaSnimanja {
 export const poKategorijama = (sve: LokalniPodsetnik[]) =>
   KATEGORIJE.map(k => ({ ...k, beleske: sve.filter(b => kategorija(b) === k.vrsta) })).filter(k => k.beleske.length > 0);
 
-const veliko = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-
-/** Snimljen tekst raspoređuje po poljima kad se izgovori njihov naziv. Ostalo ostaje kao obične stavke. */
-export function zapisnikIzTeksta(tekst: string, sada: Date): Osnova {
-  const nadjena = POLJA_ZAPISNIKA.map((p, i) => {
-    const m = new RegExp(`(?<![a-zšđčćž])(?:${p.reci})(?![a-zšđčćž])[\\s:,.]*`, 'i').exec(tekst);
-    return m && { i, od: m.index, posle: m.index + m[0].length };
-  }).filter(x => !!x).sort((a, b) => a.od - b.od);
-  const cisto = (t: string) => t.split('\n').map(r => r.replace(/^[\s,.;:]+|[\s,;:]+$/g, '')).filter(Boolean).map(veliko);
-  const vrednosti = POLJA_ZAPISNIKA.map(() => '');
-  nadjena.forEach((n, k) => { vrednosti[n.i] = cisto(tekst.slice(n.posle, nadjena[k + 1]?.od)).join('\n'); });
-  return {
-    ...UGRADJENI[0].napravi(sada), sirovi_tekst: tekst,
-    stavke: [...POLJA_ZAPISNIKA.map((p, i) => stavka(upisiPolje(p.naziv, vrednosti[i]))), ...cisto(tekst.slice(0, nadjena[0]?.od)).map(stavka)]
-  };
-}
-
 export const UGRADJENI: { naziv: string; opis: string; napravi: (sada: Date) => Osnova }[] = [
-  // Prazna beleška je posebno, a ovaj redosled je i na početnom ekranu
+  // Prazna beleška je posebno, a ovaj redosled je u izboru „Novo“
   {
     naziv: 'Zapisnik', opis: 'Prisutni, teme, dogovoreno, zaduženja',
     napravi: d => ({
