@@ -1,81 +1,143 @@
-import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, BackHandler, StatusBar, StyleSheet } from 'react-native';
-import { StorageService, KorisnikCache } from './src/services/storage';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { KorisnikCache, Nacrt, StorageService, TipBeleske } from './src/services/storage';
 import { SyncService } from './src/services/sync';
-import AuthScreen from './src/screens/AuthScreen';
-import HomeScreen from './src/screens/HomeScreen';
 import AdminScreen from './src/screens/AdminScreen';
+import AuthScreen from './src/screens/AuthScreen';
+import BeleskaScreen from './src/screens/BeleskaScreen';
+import NalogScreen from './src/screens/NalogScreen';
+import ObrazacScreen from './src/screens/ObrazacScreen';
+import PocetnaScreen from './src/screens/PocetnaScreen';
+import SnimanjeScreen from './src/screens/SnimanjeScreen';
+import { B } from './src/ui/tema';
+
+type Ekran =
+  | { ime: 'pocetna' }
+  | { ime: 'snimanje'; nacrt: Nacrt | null }
+  | { ime: 'beleska'; uuid: string | null }
+  | { ime: 'obrazac'; uuid: string }
+  | { ime: 'nalog' }
+  | { ime: 'prijava' }
+  | { ime: 'admin' };
+
+const POCETNA: Ekran = { ime: 'pocetna' };
 
 export default function App() {
   const [korisnik, setKorisnik] = useState<KorisnikCache | null>(null);
-  const [ucitava, setUcitava] = useState(true);
-  const [prikaziAdmin, setPrikaziAdmin] = useState(false);
-  const [prikaziPrijavu, setPrikaziPrijavu] = useState(false);
+  const [spremno, setSpremno] = useState(false);
+  const [ekran, setEkran] = useState<Ekran>(POCETNA);
+  const [redni, setRedni] = useState(0);
+  const uIstoriji = useRef(false);
 
   useEffect(() => {
-    // Provera da li već imamo ulogovanog korisnika u kešu telefona (radi offline)
-    StorageService.getKorisnik().then(sacuvan => {
-      if (sacuvan) {
-        setKorisnik(sacuvan);
-      }
-      setUcitava(false);
+    Promise.all([StorageService.getKorisnik(), StorageService.getNacrt()]).then(([k, nacrt]) => {
+      setKorisnik(k);
+      // Aplikacija je ugašena usred diktiranja: vrati nedovršen unos
+      if (nacrt?.tekst.trim()) idiNa({ ime: 'snimanje', nacrt });
+      setSpremno(true);
     });
   }, []);
 
-  // Android dugme "nazad" vraća na beleške umesto da zatvori aplikaciju
-  useEffect(() => {
-    if (!prikaziAdmin && !prikaziPrijavu) return;
-    const p = BackHandler.addEventListener('hardwareBackPress', () => {
-      setPrikaziAdmin(false);
-      setPrikaziPrijavu(false);
-      return true;
-    });
-    return () => p.remove();
-  }, [prikaziAdmin, prikaziPrijavu]);
+  const idiNa = useCallback((e: Ekran) => {
+    // Na webu dugme "nazad" u pregledaču vraća na beleške umesto da napusti aplikaciju
+    if (Platform.OS === 'web' && !uIstoriji.current) {
+      window.history.pushState({ zapisito: true }, '');
+      uIstoriji.current = true;
+    }
+    setRedni(n => n + 1);
+    setEkran(e);
+  }, []);
 
-  const rukujOdjavom = async () => {
+  const naPocetnu = useCallback(() => {
+    setEkran(POCETNA);
+    if (Platform.OS === 'web' && uIstoriji.current) {
+      uIstoriji.current = false;
+      window.history.back();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const f = () => { uIstoriji.current = false; setEkran(POCETNA); };
+    window.addEventListener('popstate', f);
+    return () => window.removeEventListener('popstate', f);
+  }, []);
+
+  useEffect(() => {
+    if (!['nalog', 'prijava', 'admin'].includes(ekran.ime)) return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => { naPocetnu(); return true; });
+    return () => h.remove();
+  }, [ekran.ime, naPocetnu]);
+
+  const odjava = async () => {
     const token = korisnik?.token;
     await StorageService.odjavi();
     if (token) SyncService.odjaviSaServera(token);
     setKorisnik(null);
-    setPrikaziAdmin(false);
+    naPocetnu();
   };
 
-  if (ucitava) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#10B981" />
-      </View>
-    );
-  }
+  const naBelesku = useCallback(
+    (uuid: string, tip: TipBeleske) => idiNa({ ime: tip === 'posao' || tip === 'zakazano' ? 'obrazac' : 'beleska', uuid }),
+    [idiNa]
+  );
+  const naNalog = useCallback(() => idiNa({ ime: 'nalog' }), [idiNa]);
+  const naPrijavu = useCallback(() => idiNa({ ime: 'prijava' }), [idiNa]);
+
+  if (!spremno) return <View style={st.koren} />;
+  const naVrhu = ekran.ime === 'pocetna';
 
   return (
-    <View style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
-      {prikaziPrijavu ? (
-        <AuthScreen
-          onUspesanLogin={k => {
-            setKorisnik(k);
-            setPrikaziPrijavu(false);
-          }}
-          onNazad={() => setPrikaziPrijavu(false)}
-        />
-      ) : prikaziAdmin ? (
-        <AdminScreen onNazad={() => setPrikaziAdmin(false)} />
-      ) : (
-        <HomeScreen
+    <SafeAreaProvider style={st.koren}>
+      <StatusBar barStyle="dark-content" />
+      {/* Početna ostaje ispod, da se pretraga i mesto u listi ne izgube */}
+      <View
+        style={[StyleSheet.absoluteFill, !naVrhu && st.sakriven]}
+        importantForAccessibility={naVrhu ? 'auto' : 'no-hide-descendants'}
+        pointerEvents={naVrhu ? 'auto' : 'none'}
+      >
+        <PocetnaScreen
           key={korisnik?.id ?? 'bez-naloga'}
           korisnik={korisnik}
-          onOtvoriPrijavu={() => setPrikaziPrijavu(true)}
-          onOdjava={rukujOdjavom}
-          onOtvoriAdmin={() => setPrikaziAdmin(true)}
+          aktivan={naVrhu}
+          onSnimi={() => idiNa({ ime: 'snimanje', nacrt: null })}
+          onNova={() => idiNa({ ime: 'beleska', uuid: null })}
+          onBeleska={naBelesku}
+          onNalog={naNalog}
+          onPrijava={naPrijavu}
         />
+      </View>
+      {!naVrhu && (
+        <View key={redni} style={[StyleSheet.absoluteFill, st.koren]}>
+          {ekran.ime === 'snimanje' && (
+            <SnimanjeScreen
+              nacrt={ekran.nacrt}
+              onGotovo={naBelesku}
+              onOdustani={() => (ekran.nacrt?.dopunaZa ? naBelesku(ekran.nacrt.dopunaZa, 'beleska') : naPocetnu())}
+            />
+          )}
+          {ekran.ime === 'beleska' && (
+            <BeleskaScreen
+              uuid={ekran.uuid}
+              onNazad={naPocetnu}
+              onDopuni={uuid => idiNa({ ime: 'snimanje', nacrt: { tekst: '', tip: 'beleska', dopunaZa: uuid } })}
+            />
+          )}
+          {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} />}
+          {ekran.ime === 'nalog' && (
+            <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
+          )}
+          {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); naPocetnu(); }} onNazad={naPocetnu} />}
+          {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} />}
+        </View>
       )}
-    </View>
+    </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F8FAFC' },
-  loadingContainer: { flex: 1, backgroundColor: '#F8FAFC', justifyContent: 'center', alignItems: 'center' }
+const st = StyleSheet.create({
+  koren: { flex: 1, backgroundColor: B.podloga },
+  // Na webu visibility sklanja skriveni ekran i sa tastature
+  sakriven: Platform.select({ web: { visibility: 'hidden' } as any, default: { opacity: 0 } })
 });

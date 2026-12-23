@@ -253,7 +253,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     {jeBlokiran && (
                       <View style={[styles.statusBadge, { backgroundColor: '#7F1D1D', borderColor: '#EF4444', borderWidth: 1 }]}>
-                        <Text style={styles.statusBadgeTekst}>⛔ BLOKIRAN</Text>
+                        <Text style={styles.statusBadgeTekst}>Blokiran</Text>
                       </View>
                     )}
                     <View
@@ -297,7 +297,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                     style={styles.btnKalendar}
                     onPress={() => otvoriKalendarZaKorisnika(item)}
                   >
-                    <Text style={styles.btnKalendarTekst}>📅 Podesi datum</Text>
+                    <Text style={styles.btnKalendarTekst}>Podesi datum</Text>
                   </TouchableOpacity>
 
                   {item.id !== 1 && (
@@ -309,7 +309,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                       onPress={() => promeniStatusNaloga(item.id, item.is_active)}
                     >
                       <Text style={styles.btnBlokirajTekst}>
-                        {jeBlokiran ? '✅ Odblokiraj' : '⛔ Blokiraj'}
+                        {jeBlokiran ? 'Odblokiraj' : 'Blokiraj'}
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -327,7 +327,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
               {/* Naslov modala */}
               <View style={styles.kalendarHeader}>
                 <View>
-                  <Text style={styles.kalendarNaslov}>📅 Podešavanje licence</Text>
+                  <Text style={styles.kalendarNaslov}>Podešavanje licence</Text>
                   <Text style={styles.kalendarKorisnik}>
                     Korisnik: <Text style={{ color: '#10B981', fontWeight: 'bold' }}>{izabraniKorisnik?.korisnicko_ime}</Text>
                   </Text>
@@ -424,7 +424,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
               {saljeZahtev ? (
                 <ActivityIndicator color="#fff" />
               ) : (
-                <Text style={styles.btnPotvrdiDatumTekst}>✓ POTVRDI I AŽURIRAJ LICENCU</Text>
+                <Text style={styles.btnPotvrdiDatumTekst}>Sačuvaj licencu</Text>
               )}
             </TouchableOpacity>
           </View>

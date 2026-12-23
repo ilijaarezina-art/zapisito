@@ -1,0 +1,78 @@
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { LokalniPodsetnik } from '../services/storage';
+import { NAJVISE_STAVKI_NA_KARTICI, tipBeleske } from '../services/pregled';
+import { DugmeIkona } from '../ui/Dugmad';
+import Ikona from '../ui/Ikona';
+import { B, boja, nazivTipa } from '../ui/tema';
+
+function podatakTipa(b: LokalniPodsetnik): string {
+  const tip = tipBeleske(b);
+  if (tip === 'beleska') return '';
+  const delovi = [nazivTipa(tip)];
+  if (tip === 'posao' && b.iznos > 0) delovi.push(`${b.iznos.toLocaleString('sr-RS')} ${b.valuta}`);
+  if (tip === 'zakazano' && b.rok_datum) {
+    delovi.push(new Date(b.rok_datum).toLocaleString('sr-Latn-RS', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }));
+  }
+  if (tip === 'nabavka' && b.stavke?.length) delovi.push(`${b.stavke.filter(s => s.kupljeno).length} od ${b.stavke.length} kupljeno`);
+  return delovi.join(', ');
+}
+
+function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
+  beleska: LokalniPodsetnik; onOtvori: (b: LokalniPodsetnik) => void; onMeni: (b: LokalniPodsetnik) => void;
+}) {
+  const c = boja(b.meta?.boja);
+  const tip = tipBeleske(b);
+  const stavke = (b.stavke || []).filter(s => s.opis.trim());
+  // Prvo ono što je ostalo da se uradi
+  const poredjane = [...stavke.filter(s => !s.kupljeno), ...stavke.filter(s => s.kupljeno)];
+  const kucice = tip === 'nabavka' || (tip === 'beleska' && b.meta?.kucice);
+  const podatak = podatakTipa(b);
+  const opis = b.naslov || stavke[0]?.opis || b.opis_zadatka || 'Prazna beleška';
+
+  return (
+    <View style={[st.kartica, { backgroundColor: c.podloga, borderColor: c.linija }]}>
+      <Pressable
+        onPress={() => onOtvori(b)} onLongPress={() => onMeni(b)}
+        accessibilityRole="button" accessibilityLabel={`Otvori: ${opis}`}
+        style={({ pressed }) => [st.sadrzaj, pressed && { opacity: 0.6 }]}
+      >
+        {!!b.naslov && <Text style={st.naslov} numberOfLines={3}>{b.naslov}</Text>}
+        {!!podatak && <Text style={st.podatak}>{podatak}</Text>}
+        {poredjane.slice(0, NAJVISE_STAVKI_NA_KARTICI).map((s, i) => (
+          <View key={s.id || i} style={st.stavka}>
+            {kucice && (
+              <View style={[st.kucica, s.kupljeno && st.kucicaIma]}>{s.kupljeno && <Ikona naziv="kvaka" velicina={11} boja="#FFFFFF" />}</View>
+            )}
+            <Text style={[st.stavkaTekst, s.kupljeno && st.precrtano]} numberOfLines={4}>{s.opis}{tip === 'nabavka' && s.kolicina ? `, ${s.kolicina}` : ''}</Text>
+          </View>
+        ))}
+        {stavke.length > NAJVISE_STAVKI_NA_KARTICI && <Text style={st.podatak}>još {stavke.length - NAJVISE_STAVKI_NA_KARTICI}</Text>}
+        {!stavke.length && !!b.opis_zadatka && <Text style={st.stavkaTekst} numberOfLines={5}>{b.opis_zadatka}</Text>}
+        {!b.naslov && !stavke.length && !b.opis_zadatka && <Text style={st.podatak}>Prazna beleška</Text>}
+      </Pressable>
+      <View style={st.dno}>
+        <View style={st.oznake}>
+          {b.meta?.oznake?.map(o => <Text key={o} style={st.oznaka} numberOfLines={1}>{o}</Text>)}
+        </View>
+        <DugmeIkona ikona="jos" naziv={`Još opcija: ${opis}`} boja={B.prigusen} onPress={() => onMeni(b)} />
+      </View>
+    </View>
+  );
+}
+export default React.memo(KarticaBeleske);
+
+const st = StyleSheet.create({
+  kartica: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
+  sadrzaj: { paddingTop: 14, paddingHorizontal: 14, gap: 6 },
+  naslov: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: B.tekst },
+  podatak: { fontSize: 13, lineHeight: 18, color: B.prigusen },
+  stavka: { flexDirection: 'row', gap: 8 },
+  stavkaTekst: { flex: 1, fontSize: 15, lineHeight: 20, color: B.tekst },
+  precrtano: { textDecorationLine: 'line-through', color: B.prigusen },
+  kucica: { width: 16, height: 16, marginTop: 2, borderRadius: 4, borderWidth: 1.5, borderColor: B.prigusen, alignItems: 'center', justifyContent: 'center' },
+  kucicaIma: { backgroundColor: B.akcenat, borderColor: B.akcenat },
+  dno: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, minHeight: 44 },
+  oznake: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 8 },
+  oznaka: { fontSize: 12, fontWeight: '600', color: B.prigusen, backgroundColor: 'rgba(20,33,28,0.07)', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, maxWidth: '100%' }
+});

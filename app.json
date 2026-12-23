@@ -2,7 +2,7 @@
   "expo": {
     "name": "ZapišiTo",
     "slug": "zapisito",
-    "version": "1.0.16",
+    "version": "1.0.17",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.zapisito.app",
-      "versionCode": 11,
+      "versionCode": 12,
       "permissions": [
         "RECORD_AUDIO",
         "INTERNET"

@@ -171,7 +171,7 @@ export const PdfService = {
       <body>
         <div class="header">
           <div class="logo-box">
-            <h1>🛠️ ${majstorIme}</h1>
+            <h1>${majstorIme}</h1>
             <p>Zanatske usluge i izvođenje radova</p>
           </div>
           <div class="doc-info">
@@ -190,8 +190,8 @@ export const PdfService = {
           <div class="party-box">
             <h3>Naručilac / Klijent</h3>
             <p><strong>${klijentIme}</strong></p>
-            <p>📍 ${lokacija}</p>
-            ${klijentTel ? `<p>📞 ${klijentTel}</p>` : ''}
+            <p>${lokacija}</p>
+            ${klijentTel ? `<p>${klijentTel}</p>` : ''}
           </div>
         </div>
 

@@ -144,9 +144,9 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
     >
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.headerBox}>
-          <Text style={styles.logo}>🎙️ ZapišiTo</Text>
+          <Text style={styles.logo}>ZapišiTo</Text>
           <Text style={styles.podnaslov}>
-            Glasovni asistent za majstore i terence
+            Čuvanje na serveru i na više uređaja
           </Text>
           <Text style={styles.badgeOffline}>Beleške rade i bez naloga</Text>
         </View>
@@ -169,7 +169,6 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
                   statusPoruka.tip === 'uspeh' ? styles.statusTekstUspeh : styles.statusTekstGreska
                 ]}
               >
-                {statusPoruka.tip === 'uspeh' ? '✅ ' : '⚠️ '}
                 {statusPoruka.tekst}
               </Text>
             </View>
@@ -199,7 +198,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
               style={styles.btnOko}
               onPress={() => setPrikaziLozinku(!prikaziLozinku)}
             >
-              <Text style={styles.btnOkoTekst}>{prikaziLozinku ? '👁️' : '🙈'}</Text>
+              <Text style={styles.btnOkoTekst}>{prikaziLozinku ? 'Sakrij' : 'Prikaži'}</Text>
             </TouchableOpacity>
           </View>
 
@@ -366,7 +365,9 @@ const styles = StyleSheet.create({
     alignItems: 'center'
   },
   btnOkoTekst: {
-    fontSize: 18
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#047857'
   },
   btnPrimarno: {
     backgroundColor: '#059669',

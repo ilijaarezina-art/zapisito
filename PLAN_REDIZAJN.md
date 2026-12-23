@@ -11,7 +11,7 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 ## Faze
 1. [x] Zaštita servera
 2. [x] Pouzdan govor, SQLite baza, nova pretplata (1.0.16)
-3. [ ] Novi početni ekran (kartice, pretraga, oznake, boje, kačenje, arhiva, korpa 30 dana), ekran snimanja i beleška
+3. [x] Novi početni ekran (kartice, pretraga, oznake, boje, kačenje, arhiva, korpa 30 dana), ekran snimanja, beleška, obrasci za posao i termin u istom stilu (1.0.17)
 4. [ ] Šabloni (slobodna, lista, nabavka, posao, termin, zapisnik), podsetnici, deljenje, izvoz
 5. [ ] Sinhronizacija na više uređaja (brisanje i sukobi), politika privatnosti, provera na telefonu, Android build tek na zahtev
 

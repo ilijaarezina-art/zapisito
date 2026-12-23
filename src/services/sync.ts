@@ -26,6 +26,16 @@ export const SyncService = {
     return uToku;
   },
 
+  async pozovi(akcija: string, token: string, telo: object): Promise<{ ok: boolean; poruka: string }> {
+    try {
+      const r = await posalji(akcija, token, telo);
+      const d = await r.json().catch(() => ({}));
+      return { ok: r.ok, poruka: d.message || (r.ok ? '' : 'Server nije prihvatio zahtev.') };
+    } catch (e) {
+      return { ok: false, poruka: 'Nema veze sa serverom. Pokušajte ponovo.' };
+    }
+  },
+
   async odjaviSaServera(token: string): Promise<void> {
     try { await posalji('logout', token, {}); } catch (e) { /* bez interneta: token sam ističe */ }
   }

@@ -1,0 +1,36 @@
+import React from 'react';
+import Svg, { Path } from 'react-native-svg';
+
+const PUTANJE = {
+  mikrofon: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3',
+  olovka: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  pretraga: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5',
+  zatvori: 'M18 6 6 18M6 6l12 12',
+  nazad: 'M19 12H5M12 19l-7-7 7-7',
+  zakaci: 'M12 17v5M9 3h6l-1 7 4 4v3H6v-3l4-4z',
+  arhiva: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  korpa: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6',
+  boja: 'M12 3s-6 6.4-6 11a6 6 0 0 0 12 0c0-4.600-6-11-6-11z',
+  oznaka: 'M3 3h8l10 10-8 8L3 11zM7.500 7.500h.01',
+  jos: 'M12 5h.01M12 12h.01M12 19h.01',
+  plus: 'M12 5v14M5 12h14',
+  pauza: 'M8 5v14M16 5v14',
+  kvaka: 'M5 12.500l4.500 4.500L19 7.500',
+  rucka: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+  nalog: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21a8 8 0 0 1 16 0',
+  vrati: 'M4 5v5h5M4.500 10a8 8 0 1 1-.5 4',
+  poruka: 'M4 4h16v12H9l-5 4z',
+  novired: 'M20 5v7H6M10 8l-4 4 4 4',
+  meni: 'M4 6h16M4 12h16M4 18h16'
+};
+export type NazivIkone = keyof typeof PUTANJE;
+
+const TACKASTE: NazivIkone[] = ['jos', 'rucka'];
+
+export default function Ikona({ naziv, velicina = 22, boja = '#14211C' }: { naziv: NazivIkone; velicina?: number; boja?: string }) {
+  return (
+    <Svg width={velicina} height={velicina} viewBox="0 0 24 24" fill="none">
+      <Path d={PUTANJE[naziv]} stroke={boja} strokeWidth={TACKASTE.includes(naziv) ? 3 : 2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}

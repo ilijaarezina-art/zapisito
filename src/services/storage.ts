@@ -1,7 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { BeleskeBaza } from './beleskeBaza';
+import { novaStavka, stavkeIzTeksta, tekstIzStavki } from './pregled';
 import { Brisanje, pretplataVazi, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
+import { parsirajTekst } from './parser';
 
 export interface StavkaSpecifikacije {
   id?: string;
@@ -13,6 +15,19 @@ export interface StavkaSpecifikacije {
   iznos: number;
   valuta: 'RSD' | 'EUR';
   kupljeno?: boolean;
+}
+
+export type TipBeleske = 'beleska' | 'posao' | 'nabavka' | 'zakazano';
+
+export interface MetaBeleske {
+  boja?: string;
+  oznake?: string[];
+  zakacena?: boolean;
+  arhivirana?: boolean;
+  /** Vreme premeštanja u korpu. */
+  obrisana?: string | null;
+  /** Stavke sa kućicama za štikliranje. */
+  kucice?: boolean;
 }
 
 export interface LokalniPodsetnik {
@@ -35,7 +50,8 @@ export interface LokalniPodsetnik {
   opis_zadatka: string;
   napomene?: string;
   stavke?: StavkaSpecifikacije[];
-  tip_zabelezke?: 'posao' | 'nabavka' | 'zakazano';
+  tip_zabelezke?: TipBeleske;
+  meta?: MetaBeleske | null;
   je_zavrseno: boolean;
   kreirano_na_uredjaju: string;
   is_synced: boolean;
@@ -47,7 +63,9 @@ export interface LokalniPodsetnik {
 
 export interface Nacrt {
   tekst: string;
-  tip: 'posao' | 'nabavka' | 'zakazano';
+  tip: TipBeleske;
+  /** Dopuna postojeće beleške, a ne nova. */
+  dopunaZa?: string;
 }
 
 export interface LicencaCache {
@@ -102,6 +120,14 @@ async function aktivniVlasnik(): Promise<number | null> {
   return k ? k.id : citajJson<number | null>(STORAGE_KEYS.POSLEDNJI_KORISNIK, null);
 }
 
+/** "2 hleba" postaje hleb, količina 2. Red koji parser ne razume ostaje kako je izgovoren. */
+function stavkeNabavke(tekst: string): StavkaSpecifikacije[] {
+  return tekst.split('\n').filter(r => r.trim()).flatMap(r => {
+    const p = parsirajTekst(r, 'nabavka').stavke;
+    return p?.length ? p.map(s => ({ ...s, id: undefined, kupljeno: false })) : stavkeIzTeksta(r);
+  });
+}
+
 export const StorageService = {
   async sacuvajPodsetnik(podsetnik: Omit<LokalniPodsetnik, 'uuid_lokalni' | 'is_synced' | 'kreirano_na_uredjaju'>): Promise<LokalniPodsetnik> {
     return redom(async () => {
@@ -139,6 +165,52 @@ export const StorageService = {
         izmenjeno: new Date().toISOString()
       };
       await BeleskeBaza.upisi([nova], stareBeleske);
+    });
+  },
+
+  async getPodsetnik(uuid: string): Promise<LokalniPodsetnik | null> {
+    await red; // sačekaj upise koji su već krenuli
+    return (await sveSaTelefona()).find(b => b.uuid_lokalni === uuid) || null;
+  },
+
+  async napraviBelesku(tekst: string): Promise<LokalniPodsetnik> {
+    const stavke = stavkeIzTeksta(tekst);
+    return this.sacuvajPodsetnik({
+      tip_zabelezke: 'beleska',
+      naslov: '',
+      sirovi_tekst: tekst,
+      stavke: stavke.length ? stavke : [novaStavka()],
+      klijent_ime: '', lokacija: '', iznos: 0, valuta: 'RSD', je_kapara: false,
+      rok_datum: null, opis_zadatka: '', je_zavrseno: false,
+      meta: { kucice: stavke.length > 1 }
+    });
+  },
+
+  /** Menja samo navedena svojstva, na osnovu najnovijeg stanja beleške. */
+  async azurirajMetu(uuid: string, izmene: Partial<MetaBeleske>): Promise<void> {
+    return redom(async () => {
+      const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
+      if (!b) return;
+      await BeleskeBaza.upisi([{
+        ...b,
+        meta: { ...b.meta, ...izmene },
+        // Stara aplikacija zna samo za "završeno"
+        je_zavrseno: izmene.arhivirana ?? b.je_zavrseno,
+        is_synced: false,
+        izmenjeno: new Date().toISOString()
+      }], stareBeleske);
+    });
+  },
+
+  async dopuniBelesku(uuid: string, tekst: string): Promise<boolean> {
+    return redom(async () => {
+      const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
+      if (!b) return false;
+      const stavke = [...(b.stavke || []).filter(s => s.opis.trim()), ...(b.tip_zabelezke === 'nabavka' ? stavkeNabavke(tekst) : stavkeIzTeksta(tekst))];
+      await BeleskeBaza.upisi([{
+        ...b, stavke, sirovi_tekst: tekstIzStavki(stavke), is_synced: false, izmenjeno: new Date().toISOString()
+      }], stareBeleske);
+      return true;
     });
   },
 

@@ -1,0 +1,130 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { citajDatum, pretplataVazi } from '../services/beleskeLogika';
+import { KorisnikCache, LicencaCache, StorageService } from '../services/storage';
+import { SyncService } from '../services/sync';
+import { Dugme, DugmeIkona } from '../ui/Dugmad';
+import { B, potvrdi, SIRINA_TEKSTA } from '../ui/tema';
+
+export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onOdjava, onPromena }: {
+  korisnik: KorisnikCache | null;
+  onNazad: () => void; onPrijava: () => void; onAdmin: () => void; onOdjava: () => void;
+  onPromena: (k: KorisnikCache) => void;
+}) {
+  const ivice = useSafeAreaInsets();
+  const [licenca, setLicenca] = useState<LicencaCache | null>(null);
+  const [radi, setRadi] = useState(false);
+  const [poruka, setPoruka] = useState('');
+  const [ime, setIme] = useState(korisnik?.ime || '');
+  const [email, setEmail] = useState('');
+  const [telefon, setTelefon] = useState('');
+  const [lozinka, setLozinka] = useState('');
+
+  useEffect(() => { StorageService.getLicenca().then(setLicenca); }, []);
+
+  const sacuvajNaServer = async () => {
+    setRadi(true);
+    const r = await SyncService.izvrsiSinhronizaciju();
+    setLicenca(await StorageService.getLicenca());
+    setPoruka(r.poruka);
+    setRadi(false);
+  };
+
+  const sacuvajProfil = async () => {
+    if (!korisnik) return;
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return Alert.alert('Neispravan email', 'Unesite adresu kao petar@gmail.com.');
+    if (telefon.trim() && !/^(\+3810?6|06)\d{6,8}$/.test(telefon.replace(/[\s\-\/]/g, ''))) return Alert.alert('Neispravan broj telefona', 'Broj treba da počinje sa 06 ili +3816.');
+    if (lozinka.trim() && lozinka.trim().length < 6) return Alert.alert('Prekratka lozinka', 'Nova lozinka mora da ima najmanje 6 znakova.');
+    setRadi(true);
+    const r = await SyncService.pozovi('update_profile', korisnik.token, {
+      ime: ime.trim(),
+      // Prazna polja se ne šalju, da ne obrišu ono što je već na nalogu
+      ...(email.trim() ? { email: email.trim() } : {}),
+      ...(telefon.trim() ? { broj_telefona: telefon.trim() } : {}),
+      ...(lozinka.trim() ? { nova_lozinka: lozinka.trim() } : {})
+    });
+    setRadi(false);
+    if (!r.ok) return Alert.alert('Nije sačuvano', r.poruka);
+    const novi = { ...korisnik, ime: ime.trim() || null };
+    await StorageService.sacuvajKorisnika(novi);
+    onPromena(novi);
+    setLozinka('');
+    Alert.alert('Sačuvano', 'Podaci naloga su izmenjeni.');
+  };
+
+  const obrisiNalog = async () => {
+    if (!korisnik) return;
+    if (!(await potvrdi('Obrisati nalog?', 'Beleške na serveru i pretplata se trajno brišu. Beleške na ovom uređaju ostaju.', 'Obriši nalog'))) return;
+    const r = await SyncService.pozovi('delete_account', korisnik.token, {});
+    if (!r.ok) return Alert.alert('Nalog nije obrisan', r.poruka);
+    await StorageService.odvojOdNaloga(korisnik.id);
+    onOdjava();
+  };
+
+  const vazi = pretplataVazi(licenca);
+  const polje = (naziv: string, v: string, set: (x: string) => void, jos: object = {}) => (
+    <View style={st.polje}>
+      <Text style={st.oznaka}>{naziv}</Text>
+      <TextInput style={st.unos} value={v} onChangeText={set} accessibilityLabel={naziv} placeholderTextColor={B.prigusen} {...jos} />
+    </View>
+  );
+
+  return (
+    <View style={[st.ekran, { paddingTop: ivice.top }]}>
+      <View style={st.vrh}>
+        <DugmeIkona ikona="nazad" naziv="Nazad" onPress={onNazad} />
+        <Text style={st.naslov} accessibilityRole="header">Nalog i čuvanje</Text>
+      </View>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 + ivice.bottom }]} keyboardShouldPersistTaps="handled">
+          <View style={st.blok}>
+            <Text style={st.podnaslov}>Beleške su na ovom uređaju</Text>
+            <Text style={st.tekst}>
+              {!korisnik
+                ? 'Nema ograničenja i nalog nije potreban. Prijavite se ako želite kopiju na serveru i iste beleške na drugom uređaju.'
+                : vazi
+                  ? `Čuvaju se i na serveru. Pretplata važi do ${citajDatum(licenca?.token_expires_at)?.toLocaleDateString('sr-RS')}`
+                  : 'Nema ograničenja. Čuvanje novih beležaka na serveru i poslovni PDF su deo pretplate.'}
+            </Text>
+            {!!poruka && <Text style={st.tekst} accessibilityLiveRegion="polite">{poruka}</Text>}
+            {korisnik
+              ? <Dugme tekst={radi ? 'Čuva se...' : 'Sačuvaj na server sada'} onemoguceno={radi} vrsta="sporedno" onPress={sacuvajNaServer} />
+              : <Dugme tekst="Prijava ili registracija" onPress={onPrijava} />}
+          </View>
+
+          {korisnik && (
+            <>
+              <View style={st.blok}>
+                <Text style={st.podnaslov}>{korisnik.korisnicko_ime}</Text>
+                {polje('Ime i prezime', ime, setIme)}
+                {polje('Novi email', email, setEmail, { keyboardType: 'email-address', autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
+                {polje('Novi broj telefona', telefon, setTelefon, { keyboardType: 'phone-pad', placeholder: 'Prazno ostaje nepromenjeno' })}
+                {polje('Nova lozinka', lozinka, setLozinka, { secureTextEntry: true, autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
+                <Dugme tekst="Sačuvaj izmene" onemoguceno={radi} onPress={sacuvajProfil} />
+              </View>
+              <View style={st.blok}>
+                {korisnik.role_id === 1 && <Dugme tekst="Administracija" vrsta="sporedno" onPress={onAdmin} />}
+                <Dugme tekst="Odjavi se" vrsta="sporedno" onPress={onOdjava} />
+                {korisnik.id !== 1 && <Dugme tekst="Obriši nalog" vrsta="opasno" onPress={obrisiNalog} />}
+              </View>
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  ekran: { flex: 1, backgroundColor: B.podloga },
+  vrh: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8 },
+  naslov: { fontSize: 20, fontWeight: '700', color: B.tekst },
+  sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', paddingHorizontal: 16, gap: 28, paddingTop: 8 },
+  blok: { gap: 12 },
+  podnaslov: { fontSize: 18, fontWeight: '700', color: B.tekst },
+  tekst: { fontSize: 15, lineHeight: 22, color: B.prigusen },
+  polje: { gap: 6 },
+  oznaka: { fontSize: 14, fontWeight: '600', color: B.tekst },
+  unos: { minHeight: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 12, backgroundColor: B.povrsina, paddingHorizontal: 14, fontSize: 16, color: B.tekst }
+});

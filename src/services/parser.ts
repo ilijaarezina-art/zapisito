@@ -40,6 +40,15 @@ function normalizujJedinicuMere(jed: string): string {
   return j || 'kom';
 }
 
+/** Govor daje "dinara", "hiljada" i "1.200", a šabloni ispod čekaju "din", "hiljad" i 1200. */
+function skratiZaSablone(tekst: string): string {
+  return tekst
+    .replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1')
+    .replace(/(^|[\s\d])dinar(?:a|i|e|ima)?(?![a-zšđčćž])/gi, '$1din')
+    .replace(/(^|[\s\d])hiljad(?:a|e|u)(?:\s+din)?(?![a-zšđčćž])/gi, '$1hiljad')
+    .replace(/(^|[\s\d])evr(?:a|i|o)(?![a-zšđčćž])/gi, '$1evra');
+}
+
 /**
  * Pametni parser prilagođen za 3 vrste zabeleški:
  * 1. 'posao' - specifikacija materijala i radova (tabela: Br, Opis, Jed. mere, Količina, Jed. cena, Ukupno, PDV)
@@ -134,11 +143,11 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   }
 
   if (ciljaniDatum) {
-    const satiMatch = t.match(/u\s+(\d{1,2})(?:h|:\d{2})?/i);
+    const satiMatch = t.match(/(?:^|\s)u\s+(\d{1,2})(?:[:.](\d{2}))?(?!\d)/i);
     if (satiMatch) {
       const sati = parseInt(satiMatch[1], 10);
       if (sati >= 0 && sati <= 23) {
-        ciljaniDatum.setHours(sati, 0, 0, 0);
+        ciljaniDatum.setHours(sati, Math.min(59, +(satiMatch[2] || 0)), 0, 0);
       }
     } else if (t.includes('ujutru')) {
       ciljaniDatum.setHours(9, 0, 0, 0);
@@ -152,11 +161,11 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   // TAB 2: NABAVKA (Lista namirnica / artikala za prodavnicu)
   // -------------------------------------------------------------
   if (tipKonteksta === 'nabavka') {
-    rez.naslov = `Lista za nabavku (${new Date().toLocaleDateString('sr-RS')})`;
+    rez.naslov = 'Lista za nabavku';
     const artikli: StavkaSpecifikacije[] = [];
 
     // Delimo unos po zarezima, tačkama, novim redovima ili veznicima "i", "zatim", "plus"
-    const delovi = tekst.split(/[,;\n]|\s+i\s+|\s+zatim\s+|\s+plus\s+/i);
+    const delovi = skratiZaSablone(tekst).split(/,(?!\d)|[;\n]|\s+i\s+|\s+zatim\s+|\s+plus\s+/i);
 
     delovi.forEach((deo, idx) => {
       let cist = deo.trim();
@@ -241,7 +250,7 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   // TAB 1: POSAO (Specifikacija građevinskog materijala i radova)
   // -------------------------------------------------------------
   if (tipKonteksta === 'posao') {
-    const linije = tekst.split(/[,;\n]|\s+i\s+/i);
+    const linije = skratiZaSablone(tekst).split(/,(?!\d)|[;\n]|\s+i\s+/i);
     const stavkePosla: StavkaSpecifikacije[] = [];
     let ukupnoBezPdv = 0;
     let glavnaValuta: 'RSD' | 'EUR' = 'RSD';

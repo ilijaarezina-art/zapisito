@@ -23,6 +23,7 @@ function osigurajKolonePodsetnici($pdo) {
         'ukupno_sa_pdv' => "ALTER TABLE `podsetnici` ADD COLUMN `ukupno_sa_pdv` DECIMAL(10,2) NULL DEFAULT 0.00 AFTER `pdv_iznos`",
         'kapara_iznos' => "ALTER TABLE `podsetnici` ADD COLUMN `kapara_iznos` DECIMAL(10,2) NULL DEFAULT 0.00 AFTER `je_kapara`",
         'napomene' => "ALTER TABLE `podsetnici` ADD COLUMN `napomene` TEXT NULL AFTER `opis_zadatka`",
+        'meta' => "ALTER TABLE `podsetnici` ADD COLUMN `meta` TEXT NULL",
         'stavke' => "ALTER TABLE `podsetnici` ADD COLUMN `stavke` LONGTEXT NULL AFTER `napomene`"
     ];
     foreach ($kolone as $sql) {
@@ -370,6 +371,9 @@ switch ($action) {
             $stavkeJson = !empty($unos['stavke']) ? json_encode($unos['stavke'], JSON_UNESCAPED_UNICODE) : null;
             $tipZabelezke = !empty($unos['tip_zabelezke']) ? $unos['tip_zabelezke'] : 'posao';
             $naslov = !empty($unos['naslov']) ? $unos['naslov'] : null;
+            if ($tipZabelezke === 'beleska') $naslov = (string)($unos['naslov'] ?? ''); // sme da bude prazan
+            // Boja, oznake, arhiva, korpa. Stara aplikacija ovo ne šalje, pa se tada ne menja.
+            $metaJson = isset($unos['meta']) && is_array($unos['meta']) ? json_encode((object)$unos['meta'], JSON_UNESCAPED_UNICODE) : null;
             $obracunajPdv = !empty($unos['obracunaj_pdv']) ? 1 : 0;
             $pdvProcenat = isset($unos['pdv_procenat']) ? (float)$unos['pdv_procenat'] : 20.00;
             $pdvIznos = isset($unos['pdv_iznos']) ? (float)$unos['pdv_iznos'] : 0.00;
@@ -402,6 +406,7 @@ switch ($action) {
                     opis_zadatka = ?, 
                     napomene = ?,
                     stavke = ?, 
+                    meta = COALESCE(?, meta),
                     je_zavrseno = ?,
                     sinhronizovano_u = NOW()
                     WHERE uuid_lokalni = ?");
@@ -424,6 +429,7 @@ switch ($action) {
                     $unos['opis_zadatka'] ?? null,
                     $napomene,
                     $stavkeJson,
+                    $metaJson,
                     $jeZavrseno,
                     $uuid
                 ]);
@@ -438,8 +444,8 @@ switch ($action) {
             }
 
             $ins = $pdo->prepare("INSERT INTO podsetnici 
-                (uuid_lokalni, korisnik_id, naslov, tip_zabelezke, sirovi_tekst, klijent_ime, klijent_telefon, lokacija, iznos, valuta, obracunaj_pdv, pdv_procenat, pdv_iznos, ukupno_sa_pdv, je_kapara, kapara_iznos, rok_datum, opis_zadatka, napomene, stavke, je_zavrseno, kreirano_na_uredjaju) 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                (uuid_lokalni, korisnik_id, naslov, tip_zabelezke, sirovi_tekst, klijent_ime, klijent_telefon, lokacija, iznos, valuta, obracunaj_pdv, pdv_procenat, pdv_iznos, ukupno_sa_pdv, je_kapara, kapara_iznos, rok_datum, opis_zadatka, napomene, stavke, meta, je_zavrseno, kreirano_na_uredjaju) 
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $ins->execute([
                 $uuid,
                 $userId,
@@ -461,6 +467,7 @@ switch ($action) {
                 $unos['opis_zadatka'] ?? null,
                 $napomene,
                 $stavkeJson,
+                $metaJson,
                 $jeZavrseno,
                 $kreiranoNaUredjaju
             ]);
@@ -522,7 +529,7 @@ switch ($action) {
             }
 
             $naslov = $red['naslov'] ?? null;
-            if (!$naslov) {
+            if (!$naslov && $tip !== 'beleska') {
                 if ($tip === 'nabavka') {
                     $naslov = 'Nabavka namirnica';
                 } elseif ($tip === 'zakazano') {
@@ -559,6 +566,7 @@ switch ($action) {
                 "opis_zadatka" => $red['opis_zadatka'] ?? '',
                 "napomene" => $red['napomene'] ?? '',
                 "stavke" => $stavkeDecoded,
+                "meta" => !empty($red['meta']) ? json_decode($red['meta']) : null,
                 "je_zavrseno" => !empty($red['je_zavrseno']),
                 "kreirano_na_uredjaju" => $red['kreirano_na_uredjaju'] ? date('c', strtotime($red['kreirano_na_uredjaju'])) : date('c'),
                 "is_synced" => true
@@ -659,9 +667,11 @@ switch ($action) {
     case 'update_profile':
         $prijavljen = zahtevajPrijavu($pdo);
         $userId = (int)$prijavljen['id'];
-        $ime = trim($input['ime'] ?? '') ?: null;
-        $telefon = trim($input['broj_telefona'] ?? '') ?: null;
-        $email = trim($input['email'] ?? '') ?: null;
+        // Polje koje nije poslato ostaje kakvo jeste
+        $polje = fn($k) => array_key_exists($k, $input ?? []) ? (trim((string)$input[$k]) ?: null) : $prijavljen[$k];
+        $ime = $polje('ime');
+        $telefon = $polje('broj_telefona');
+        $email = $polje('email');
         $novaLozinka = trim($input['nova_lozinka'] ?? '');
 
         if ($novaLozinka) {
