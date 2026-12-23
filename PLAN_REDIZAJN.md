@@ -15,6 +15,7 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 4. [x] Šabloni (ugrađeni i sopstveni), podsetnici (i glasom: "podseti me sutra u 10"), deljenje, PDF, izvoz i rezervna kopija (1.0.18)
 5. [x] Sinhronizacija na više uređaja (spajanje izmena, brisanje, sukobi), politika privatnosti, zatvoreni interni fajlovi (1.0.19)
 6. [x] Podešavanja: svetla i tamna tema, deset pozadina, veličina teksta, prikaz i redosled beleški, pauza i vrsta snimanja, vremena podsetnika (1.0.20)
+7. [x] Jasan pregled besplatnog i pretplate za korisnika i administratora, predstavljanje pretplate u besplatnoj verziji (1.0.21)
 6. [ ] Provera na pravom telefonu; Android build tek na zahtev
 
 ## Podsetnici
@@ -41,3 +42,9 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 - Podešavanja su u `src/services/podesavanja.ts`, čuvaju se na uređaju i ne šalju se na server.
 - Boje su u `src/ui/tema.ts`. Ekrani koriste `B.naziv` i `stilovi(() => ({ ... }))` umesto `StyleSheet.create`, jer se samo tako stil menja sa temom i veličinom teksta. Boja se ne upisuje direktno u ekran.
 - Nova pozadina se dodaje u `POZADINE`. Tekst mora da ima kontrast najmanje 4,5 na podlozi, na kartici i na svim bojama beleški.
+
+## Pretplata
+
+- Šta je besplatno, a šta uz pretplatu, piše samo na jednom mestu: `MOGUCNOSTI` u `src/services/pretplata.ts`. Odatle čitaju ekran naloga i administracija.
+- Ponuda na početnom ekranu izlazi tek od 5 beležaka, nikad uz važeću pretplatu, a „Ne sada“ je sklanja na 30 dana. Bez iskačućih prozora.
+- Aplikacija ne pominje kako i gde se plaća. Google Play ima posebna pravila za plaćanje digitalnih usluga, pa to prvo treba odlučiti.

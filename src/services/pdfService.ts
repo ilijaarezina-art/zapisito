@@ -7,8 +7,8 @@ export const PdfService = {
   async generisiIDeliPdf(posao: LokalniPodsetnik, korisnik: KorisnikCache | null): Promise<void> {
     if (!korisnik || !(await StorageService.imaPretplatu())) {
       Alert.alert(
-        'Poslovni PDF je deo pretplate',
-        'Beleške su besplatne i neograničene. Za predračune u PDF-u i čuvanje na serveru potrebni su nalog i aktivna pretplata.'
+        'Predračun u PDF-u je deo pretplate',
+        'Posao je sačuvan i možete da ga podelite kao tekst. Šta je besplatno, a šta uz pretplatu, piše u meniju, pod „Nalog i pretplata“.'
       );
       return;
     }

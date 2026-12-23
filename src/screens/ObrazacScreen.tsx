@@ -19,10 +19,12 @@ export interface ObrazacProps {
   /** Izmena se upisuje sama, kratko posle kucanja. */
   onIzmena: (izmena: Partial<LokalniPodsetnik>) => void;
   onPodsetnik: () => void;
+  /** Pregled onoga što uključuje pretplata. */
+  onPretplata: () => void;
 }
 
 /** Ekran za posao i termin. Sve se čuva samo, kao i u beleškama. */
-export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: string; korisnik: KorisnikCache | null; onNazad: () => void }) {
+export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: { uuid: string; korisnik: KorisnikCache | null; onNazad: () => void; onPretplata: () => void }) {
   const ivice = useSafeAreaInsets();
   const [beleska, setBeleska] = useState<LokalniPodsetnik | null>(null);
   const [panel, setPanel] = useState<'jos' | 'podsetnik' | null>(null);
@@ -81,8 +83,8 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: strin
       {!beleska ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
         <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 + ivice.bottom }]} keyboardShouldPersistTaps="handled">
           {termin
-            ? <TerminObrazac beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />
-            : <PosaoObrazac beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />}
+            ? <TerminObrazac onPretplata={onPretplata} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />
+            : <PosaoObrazac onPretplata={onPretplata} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />}
         </ScrollView>
       )}
       {panel === 'podsetnik' && beleska && (

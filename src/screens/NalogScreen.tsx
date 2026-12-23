@@ -5,10 +5,11 @@ import { izaberiFajl, sacuvajFajl } from '../services/datoteke';
 import { izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
 import { uskladiPodsetnike } from '../services/podsetnici';
 import { uKorpi } from '../services/pregled';
-import { citajDatum, pretplataVazi } from '../services/beleskeLogika';
+import { pretplataVazi, stanjePretplate } from '../services/pretplata';
 import { KorisnikCache, LicencaCache, StorageService } from '../services/storage';
 import { SyncService } from '../services/sync';
 import { Dugme, DugmeIkona } from '../ui/Dugmad';
+import PregledPretplate from '../ui/PregledPretplate';
 import { B, potvrdi, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onOdjava, onPromena }: {
@@ -90,6 +91,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
   };
 
   const vazi = pretplataVazi(licenca);
+  const stanje = stanjePretplate(licenca);
   const polje = (naziv: string, v: string, set: (x: string) => void, jos: object = {}) => (
     <View style={st.polje}>
       <Text style={st.oznaka}>{naziv}</Text>
@@ -101,23 +103,28 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
     <View style={[st.ekran, { paddingTop: ivice.top }]}>
       <View style={st.vrh}>
         <DugmeIkona ikona="nazad" naziv="Nazad" onPress={onNazad} />
-        <Text style={st.naslov} accessibilityRole="header">Nalog i čuvanje</Text>
+        <Text style={st.naslov} accessibilityRole="header">Nalog i pretplata</Text>
       </View>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 + ivice.bottom }]} keyboardShouldPersistTaps="handled">
           <View style={st.blok}>
-            <Text style={st.podnaslov}>Beleške su na ovom uređaju</Text>
+            <Text style={st.podnaslov}>{!korisnik ? 'Koristite besplatnu verziju' : stanje.naziv}</Text>
             <Text style={st.tekst}>
               {!korisnik
-                ? 'Nema ograničenja i nalog nije potreban. Prijavite se ako želite kopiju na serveru i iste beleške na drugom uređaju.'
+                ? 'Beleške se čuvaju na ovom uređaju, bez ograničenja i bez naloga. Nalog vam treba samo za pretplatu.'
                 : vazi
-                  ? `Čuvaju se i na serveru. Pretplata važi do ${citajDatum(licenca?.token_expires_at)?.toLocaleDateString('sr-RS')}`
-                  : 'Nema ograničenja. Čuvanje novih beležaka na serveru i poslovni PDF su deo pretplate.'}
+                  ? `${stanje.opis} Beleške se čuvaju na ovom uređaju i na serveru.`
+                  : `${stanje.opis} Nove beleške se čuvaju samo na ovom uređaju, bez ograničenja broja.`}
             </Text>
             {!!poruka && <Text style={st.tekst} accessibilityLiveRegion="polite">{poruka}</Text>}
             {korisnik
-              ? <Dugme tekst={radi ? 'Čuva se...' : 'Sačuvaj na server sada'} onemoguceno={radi} vrsta="sporedno" onPress={sacuvajNaServer} />
+              ? <Dugme tekst={vazi ? (radi ? 'Čuva se...' : 'Sačuvaj na server sada') : (radi ? 'Proverava se...' : 'Proveri pretplatu')} onemoguceno={radi} vrsta="sporedno" onPress={sacuvajNaServer} />
               : <Dugme tekst="Prijava ili registracija" onPress={onPrijava} />}
+          </View>
+
+          <View style={st.blok}>
+            <Text style={st.podnaslov}>Šta je besplatno, a šta uz pretplatu</Text>
+            <PregledPretplate />
           </View>
 
           <View style={st.blok}>

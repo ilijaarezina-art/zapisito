@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { obrisiIzBaze, pripremiBazu, sveIzBaze, upisiUBazu } from '../src/services/beleskeSql.ts';
-import { citajDatum, pretplataVazi, primeniOdgovor, vidljiveBeleske, zaSlanje } from '../src/services/beleskeLogika.ts';
+import { primeniOdgovor, vidljiveBeleske, zaSlanje } from '../src/services/beleskeLogika.ts';
+import { citajDatum, pretplataVazi } from '../src/services/pretplata.ts';
 
 import { isto, saOznakama, slika, spoji } from '../src/services/spajanje.ts';
 

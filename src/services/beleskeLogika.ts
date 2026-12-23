@@ -1,5 +1,5 @@
 import type { Slika } from './spajanje';
-import type { LicencaCache, LokalniPodsetnik } from './storage';
+import type { LokalniPodsetnik } from './storage';
 
 /** Čista pravila nad beleškama, bez pristupa memoriji telefona. */
 
@@ -99,16 +99,4 @@ export function primeniOdgovor(
     else if (b.server_id) upisi({ ...b, server_id: undefined, verzija: undefined, osnova: undefined });
   }
   return { upisi: [...izmenjene.values()], obrisi, spojeno, kopija };
-}
-
-/** MySQL vraća "2026-12-31 23:59:59", a Hermes na Androidu ne čita sigurno datum sa razmakom. */
-export function citajDatum(v: string | null | undefined): Date | null {
-  if (!v) return null;
-  const d = new Date(v.replace(' ', 'T'));
-  return isNaN(d.getTime()) ? null : d;
-}
-
-export function pretplataVazi(l: LicencaCache | null, sada = new Date()): boolean {
-  const istek = citajDatum(l?.token_expires_at);
-  return l?.token_active === 1 && !!istek && istek > sada;
 }

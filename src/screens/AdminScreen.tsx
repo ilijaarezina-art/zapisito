@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -11,8 +12,10 @@ import {
   Modal,
   Platform
 } from 'react-native';
+import { citajDatum, MOGUCNOSTI, pisiDatum, POSLE_ISTEKA, pretplataVazi, stanjePretplate } from '../services/pretplata';
 import { StorageService } from '../services/storage';
 import { DEFAULT_API_URL } from '../services/sync';
+import PregledPretplate from '../ui/PregledPretplate';
 import { B, stilovi } from '../ui/tema';
 
 interface KorisnikAdminData {
@@ -46,6 +49,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
   const [prikazaniMesec, setPrikazaniMesec] = useState(new Date().getMonth());
   const [izabraniDatum, setIzabraniDatum] = useState<Date>(new Date());
   const [saljeZahtev, setSaljeZahtev] = useState(false);
+  const [objasnjenje, setObjasnjenje] = useState(false);
 
   const ucitajKorisnike = async () => {
     try {
@@ -77,7 +81,8 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
 
   const otvoriKalendarZaKorisnika = (korisnik: KorisnikAdminData) => {
     setIzabraniKorisnik(korisnik);
-    const pocetniDatum = korisnik.token_expires_at ? new Date(korisnik.token_expires_at) : new Date();
+    // Istekla pretplata kreće od danas, da se datum iz prošlosti ne sačuva slučajno
+    const pocetniDatum = pretplataVazi(korisnik) ? citajDatum(korisnik.token_expires_at)! : new Date();
     setIzabraniDatum(pocetniDatum);
     setPrikazanaGodina(pocetniDatum.getFullYear());
     setPrikazaniMesec(pocetniDatum.getMonth());
@@ -150,7 +155,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
       });
       const data = await res.json();
       if (res.ok) {
-        Alert.alert('Uspeh!', `Pretplata za ${izabraniKorisnik.korisnicko_ime} podešena do ${dan}.${mesec}.${godina}.`);
+        Alert.alert(prekida ? 'Pretplata je prekinuta' : 'Pretplata je sačuvana', prekida ? `${izabraniKorisnik.korisnicko_ime} sada ima besplatan nalog.` : `${izabraniKorisnik.korisnicko_ime} ima pretplatu do ${dan}.${mesec}.${godina}.`);
         setKalendarOtvoren(false);
         ucitajKorisnike();
       } else {
@@ -208,14 +213,17 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
     }
   };
 
+  const krajIzabranog = new Date(izabraniDatum.getFullYear(), izabraniDatum.getMonth(), izabraniDatum.getDate(), 23, 59, 59);
+  const prekida = krajIzabranog < new Date();
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.btnNazad} onPress={onNazad}>
           <Text style={styles.btnNazadTekst}>← Nazad na aplikaciju</Text>
         </TouchableOpacity>
-        <Text style={styles.naslov}>Super Admin Panel (Ilija)</Text>
-        <Text style={styles.podnaslov}>Upravljanje licencama i datumima pretplate</Text>
+        <Text style={styles.naslov}>Administracija</Text>
+        <Text style={styles.podnaslov}>Korisnici i njihove pretplate</Text>
       </View>
 
       {ucitava ? (
@@ -234,12 +242,17 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
               tintColor={B.akcenat}
             />
           }
+          ListHeaderComponent={
+            <View style={{ marginBottom: 18, gap: 10 }}>
+              <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: objasnjenje }} style={styles.btnObjasnjenje} onPress={() => setObjasnjenje(x => !x)}>
+                <Text style={styles.btnObjasnjenjeTekst}>{objasnjenje ? 'Sakrij objašnjenje' : 'Šta korisnik dobija uz pretplatu'}</Text>
+              </TouchableOpacity>
+              {objasnjenje && <PregledPretplate />}
+            </View>
+          }
           contentContainerStyle={{ padding: 16, width: '100%', maxWidth: 760, alignSelf: 'center' }}
           renderItem={({ item }) => {
-            const imaPretplatu =
-              item.token_active === 1 &&
-              item.token_expires_at &&
-              new Date(item.token_expires_at) > new Date();
+            const stanje = stanjePretplate(item);
             const jeBlokiran = Number(item.is_active) === 0;
 
             return (
@@ -260,11 +273,11 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                     <View
                       style={[
                         styles.statusBadge,
-                        { backgroundColor: imaPretplatu ? '#065F46' : '#3F3F46' }
+                        { backgroundColor: stanje.vrsta === 'aktivna' ? '#065F46' : stanje.vrsta === 'istekla' ? '#92400E' : '#3F3F46' }
                       ]}
                     >
                       <Text style={styles.statusBadgeTekst}>
-                        {imaPretplatu ? 'AKTIVAN TOKEN' : 'BEZ PRETPLATE'}
+                        {stanje.naziv}
                       </Text>
                     </View>
                   </View>
@@ -272,23 +285,13 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
 
                 <View style={styles.infoRow}>
                   <Text style={styles.infoTekst}>
-                    Iskorišćeno besplatnih: <Text style={{ color: B.tekst }}>{item.besplatni_unosi_iskorisceno}/10</Text>
-                  </Text>
-                  <Text style={styles.infoTekst}>
-                    Ukupno unosa u bazi: <Text style={{ color: B.tekst }}>{item.ukupno_podsetnika}</Text>
+                    Beležaka na serveru: <Text style={{ color: B.tekst }}>{item.ukupno_podsetnika}</Text>
                   </Text>
                 </View>
 
                 <View style={styles.datumRow}>
-                  <Text style={styles.datumLabel}>Važi do:</Text>
-                  <Text style={styles.datumVrednost}>
-                    {item.token_expires_at
-                      ? new Date(item.token_expires_at).toLocaleDateString('sr-RS', {
-                          day: '2-digit',
-                          month: '2-digit',
-                          year: 'numeric'
-                        })
-                      : 'Nema definisan datum'}
+                  <Text style={styles.datumLabel}>
+                    {stanje.opis} {stanje.vrsta === 'aktivna' ? 'Čuva nove beleške na serveru i pravi predračune u PDF-u.' : 'Nove beleške ostaju samo na uređaju korisnika.'}
                   </Text>
                 </View>
 
@@ -298,7 +301,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                     style={styles.btnKalendar}
                     onPress={() => otvoriKalendarZaKorisnika(item)}
                   >
-                    <Text style={styles.btnKalendarTekst}>Podesi datum</Text>
+                    <Text style={styles.btnKalendarTekst}>{stanje.vrsta === 'aktivna' ? 'Promeni pretplatu' : 'Aktiviraj pretplatu'}</Text>
                   </TouchableOpacity>
 
                   {item.id !== 1 && (
@@ -323,12 +326,12 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
 
       {/* MODAL: MODERAN KALENDAR ZA ODABIR DATUMA */}
       {kalendarOtvoren && (
-        <View style={[StyleSheet.absoluteFill, styles.modalOverlay, { zIndex: 9999 }]}>
+        <ScrollView style={[StyleSheet.absoluteFill, { zIndex: 9999, backgroundColor: B.zastor }]} contentContainerStyle={styles.modalOverlay} keyboardShouldPersistTaps="handled">
             <View style={styles.kalendarKontejner}>
               {/* Naslov modala */}
               <View style={styles.kalendarHeader}>
                 <View>
-                  <Text style={styles.kalendarNaslov}>Podešavanje licence</Text>
+                  <Text style={styles.kalendarNaslov}>Pretplata</Text>
                   <Text style={styles.kalendarKorisnik}>
                     Korisnik: <Text style={{ color: B.akcenat, fontWeight: 'bold' }}>{izabraniKorisnik?.korisnicko_ime}</Text>
                   </Text>
@@ -406,15 +409,15 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
 
             {/* Prikaz izabranog datuma */}
             <View style={styles.izabranPrikazBox}>
-              <Text style={styles.izabranPrikazLabel}>Licenca će važiti do:</Text>
+              <Text style={styles.izabranPrikazLabel}>{prekida ? 'Datum je prošao, pretplata se prekida:' : 'Pretplata će važiti do:'}</Text>
               <Text style={styles.izabranPrikazDatum}>
-                {izabraniDatum.toLocaleDateString('sr-RS', {
-                  day: 'numeric',
-                  month: 'long',
-                  year: 'numeric'
-                })} (23:59h)
+                {pisiDatum(izabraniDatum)} do ponoći
               </Text>
             </View>
+
+            <Text style={styles.objasnjenje}>
+              {prekida ? POSLE_ISTEKA : `Korisnik dobija: ${MOGUCNOSTI.filter(m => !m.besplatno).map(m => m.naziv.charAt(0).toLowerCase() + m.naziv.slice(1)).join(', ')}. Ostalo ima i besplatno. Promenu vidi pri sledećem povezivanju sa serverom.`}
+            </Text>
 
             {/* Dugme za potvrdu */}
             <TouchableOpacity
@@ -425,11 +428,11 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
               {saljeZahtev ? (
                 <ActivityIndicator color={B.naAkcentu} />
               ) : (
-                <Text style={styles.btnPotvrdiDatumTekst}>Sačuvaj licencu</Text>
+                <Text style={styles.btnPotvrdiDatumTekst}>{prekida ? 'Prekini pretplatu' : 'Sačuvaj pretplatu'}</Text>
               )}
             </TouchableOpacity>
           </View>
-        </View>
+        </ScrollView>
       )}
     </View>
   );
@@ -488,7 +491,10 @@ const styles = stilovi(() => ({
   btnBlokirajTekst: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
 
   // Stilovi za Kalendar Modal
-  modalOverlay: { flex: 1, backgroundColor: B.zastor, justifyContent: 'center', padding: 20 },
+  objasnjenje: { fontSize: 14, lineHeight: 20, color: B.prigusen, marginTop: 12 },
+  btnObjasnjenje: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 12, borderWidth: 1, borderColor: B.linija, backgroundColor: B.povrsina },
+  btnObjasnjenjeTekst: { fontSize: 15, fontWeight: '600', color: B.tekst },
+  modalOverlay: { flexGrow: 1, justifyContent: 'center', padding: 20 },
   kalendarKontejner: { backgroundColor: B.povrsina, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: B.linija, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 12, elevation: 6 },
   kalendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 },
   kalendarNaslov: { color: B.tekst, fontSize: 18, fontWeight: '800' },
@@ -502,9 +508,9 @@ const styles = stilovi(() => ({
   navStrelica: { backgroundColor: B.podloga, width: 34, height: 34, borderRadius: 8, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: B.linija },
   navStrelicaTekst: { color: B.akcenat, fontSize: 14, fontWeight: 'bold' },
   mesecGodinaTekst: { color: B.tekst, fontSize: 16, fontWeight: '800' },
-  daniNedeljeRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 8 },
-  danNedeljeTekst: { color: B.prigusen, fontSize: 12, fontWeight: '700', width: 36, textAlign: 'center' },
-  matricaDana: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around' },
+  daniNedeljeRow: { flexDirection: 'row', width: 280, alignSelf: 'center', marginBottom: 6 },
+  danNedeljeTekst: { color: B.prigusen, fontSize: 12, fontWeight: '700', width: 40, textAlign: 'center' },
+  matricaDana: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-start', width: 280, alignSelf: 'center' },
   praznaCelija: { width: 36, height: 36, margin: 2 },
   danCelija: { width: 36, height: 36, margin: 2, borderRadius: 18, justifyContent: 'center', alignItems: 'center', backgroundColor: B.podloga, borderWidth: 1, borderColor: B.linija },
   danCelijaIzabrana: { backgroundColor: B.akcenat, borderColor: B.akcenat },

@@ -148,7 +148,7 @@ export default function App() {
               onDopuni={uuid => idiNa({ ime: 'snimanje', nacrt: { tekst: '', tip: 'beleska', dopunaZa: uuid } })}
             />
           )}
-          {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} />}
+          {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} onPretplata={naNalog} />}
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}

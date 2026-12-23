@@ -3,11 +3,12 @@ import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'r
 import { parsirajTekst } from '../services/parser';
 import { PdfService } from '../services/pdfService';
 import { citajBroj, novaStavka } from '../services/pregled';
-import { LokalniPodsetnik, StavkaSpecifikacije } from '../services/storage';
+import { LokalniPodsetnik, StavkaSpecifikacije, StorageService } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
 import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
+import PanelPretplate from '../ui/PanelPretplate';
 import { B, stilovi } from '../ui/tema';
 
 const KATALOG = [
@@ -48,7 +49,7 @@ function pocetneStavke(b: LokalniPodsetnik): Stavka[] {
 
 const cifra = (n: number) => n.toLocaleString('sr-RS');
 
-export default function PosaoObrazac({ beleska, korisnik, onIzmena }: ObrazacProps) {
+export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata }: ObrazacProps) {
   const [o, setO] = useState(() => ({
     naslov: beleska.naslov || beleska.opis_zadatka || '',
     valuta: beleska.valuta || ('RSD' as const),
@@ -106,7 +107,12 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena }: ObrazacPro
   };
   useEffect(() => () => VoiceService.prekini(), []);
 
+  const [pretplata, setPretplata] = useState<boolean | null>(null);
+  const [ponuda, setPonuda] = useState(false);
+  useEffect(() => { StorageService.imaPretplatu().then(ima => setPretplata(ima && !!korisnik)); }, [korisnik]);
+
   const pdf = async () => {
+    if (!(korisnik && (await StorageService.imaPretplatu()))) return setPonuda(true);
     setPraviPdf(true);
     try {
       await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u dokument
@@ -175,7 +181,15 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena }: ObrazacPro
       </View>
 
       <Polje naziv="Napomene za klijenta" value={o.napomene} onChangeText={napomene => promeni({ napomene })} multiline />
-      <Dugme tekst={praviPdf ? 'Pravi se PDF...' : 'Napravi PDF'} onemoguceno={praviPdf} onPress={pdf} />
+      <Dugme tekst={praviPdf ? 'Pravi se PDF...' : 'Napravi predračun u PDF-u'} onemoguceno={praviPdf} onPress={pdf} />
+      {pretplata === false && <Text style={st.uzPretplatu}>Predračun u PDF-u je deo pretplate.</Text>}
+      {ponuda && (
+        <PanelPretplate
+          naslov="Predračun u PDF-u je deo pretplate"
+          tekst="Klijentu šaljete uredan predračun sa stavkama, PDV-om i ukupnim iznosom. Posao je već sačuvan, a kao tekst ga delite besplatno."
+          onVise={onPretplata} onZatvori={() => setPonuda(false)}
+        />
+      )}
     </View>
   );
 }
@@ -186,6 +200,7 @@ const st = stilovi(() => ({
   red: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   opis: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 17, fontWeight: '600', color: B.tekst, paddingVertical: 10, ...Platform.select({ web: { fieldSizing: 'content', resize: 'none', outlineStyle: 'none' } as any, default: {} }) },
   brojevi: { flexDirection: 'row', gap: 8 },
+  uzPretplatu: { fontSize: 14, color: B.prigusen, textAlign: 'center', marginTop: -12 },
   maliNaziv: { fontSize: 13, color: B.prigusen },
   malo: { width: '100%', height: 44, borderRadius: 10, backgroundColor: B.podloga, paddingHorizontal: 10, fontSize: 16, color: B.tekst },
   iznos: { fontSize: 17, fontWeight: '700', color: B.tekst, textAlign: 'right' },

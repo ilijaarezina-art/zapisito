@@ -146,7 +146,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
         <View style={styles.headerBox}>
           <Text style={styles.logo}>ZapišiTo</Text>
           <Text style={styles.podnaslov}>
-            Čuvanje na serveru i na više uređaja
+            Nalog je besplatan. Čuvanje na serveru i na više uređaja je deo pretplate.
           </Text>
           <Text style={styles.badgeOffline}>Beleške rade i bez naloga</Text>
         </View>

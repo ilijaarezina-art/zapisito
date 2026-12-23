@@ -19,11 +19,13 @@ export interface Podesavanja {
   /** Minuti od ponoći. */
   jutro: number;
   vece: number;
+  /** Kad je ponuda pretplate poslednji put sklonjena, u milisekundama. */
+  ponudaSklonjena: number;
 }
 
 const POCETNA: Podesavanja = {
   tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', redosled: 'pravljenje',
-  zavrseneNaKraj: true, pauza: 3, tipSnimanja: 'beleska', jutro: 540, vece: 1200
+  zavrseneNaKraj: true, pauza: 3, tipSnimanja: 'beleska', jutro: 540, vece: 1200, ponudaSklonjena: 0
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
   tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'],

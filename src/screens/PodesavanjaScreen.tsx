@@ -105,7 +105,7 @@ export default function PodesavanjaScreen({ onNazad, onNalog }: { onNazad: () =>
         </View>
 
         <View style={st.blok}>
-          <Dugme tekst="Nalog i čuvanje" vrsta="sporedno" onPress={onNalog} />
+          <Dugme tekst="Nalog i pretplata" vrsta="sporedno" onPress={onNalog} />
           <Dugme tekst="Politika privatnosti" vrsta="sporedno" onPress={() => Linking.openURL('https://bookmymusic.rs/zapisito/privatnost.html')} />
           <Text style={[st.tekst, { textAlign: 'center' }]}>ZapišiTo {VERZIJA}</Text>
         </View>

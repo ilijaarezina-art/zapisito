@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, AppState, BackHandler, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import KarticaBeleske from '../components/KarticaBeleske';
-import { usePodesavanja } from '../services/podesavanja';
+import { promeniPodesavanja, usePodesavanja } from '../services/podesavanja';
 import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
 import { sledeci } from '../services/podsetnikLogika';
 import { prazna } from '../services/sabloni';
 import { DANA_U_KORPI, izdvoji, poredjaj, Prikaz, sveOznake, tipBeleske, uArhivi, uKolone, uKorpi, zaTrajnoBrisanje } from '../services/pregled';
-import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
+import { LicencaCache, KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
+import { ponudaPretplate } from '../services/pretplata';
 import { SyncService } from '../services/sync';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
@@ -44,7 +45,11 @@ export default function PocetnaScreen(p: Props) {
   const [ponisti, setPonisti] = useState<{ tekst: string; vrati: () => Promise<void> } | null>(null);
   const [potrebnaPrijava, setPotrebnaPrijava] = useState(false);
 
+  // undefined dok se ne učita, da ponuda ne bljesne onome ko ima pretplatu
+  const [licenca, setLicenca] = useState<LicencaCache | null | undefined>(undefined);
+
   const ucitaj = useCallback(async () => {
+    setLicenca(await StorageService.getLicenca());
     setBeleske(await StorageService.getSviPodsetnici());
     uskladiPodsetnike();
   }, []);
@@ -99,7 +104,7 @@ export default function PocetnaScreen(p: Props) {
   };
   useEffect(() => () => clearTimeout(tajmer.current), []);
 
-  const { redosled, raspored } = usePodesavanja();
+  const { redosled, raspored, ponudaSklonjena } = usePodesavanja();
   const sve = useMemo(() => poredjaj((beleske || []).filter(b => !b.meta?.sablon), redosled), [beleske, redosled]);
   const sabloni = useMemo(() => (beleske || []).filter(b => b.meta?.sablon), [beleske]);
   const { zakacene, ostale } = useMemo(() => {
@@ -190,6 +195,9 @@ export default function PocetnaScreen(p: Props) {
   );
 
   const prazno = beleske && !zakacene.length && !ostale.length;
+  const ponuda = licenca === undefined || prikaz !== 'beleske' || pretraga || potrebnaPrijava ? null : ponudaPretplate(
+    licenca, { beleski: sve.length, poslova: sve.filter(b => tipBeleske(b) === 'posao').length }, ponudaSklonjena
+  );
   const filtrirano = !!(pretraga.trim() || tip || oznaka || samoPodsetnici);
 
   return (
@@ -230,6 +238,17 @@ export default function PocetnaScreen(p: Props) {
           <View style={st.korpaRed}>
             <Text style={st.pomoc}>Beleške se trajno brišu posle {DANA_U_KORPI} dana.</Text>
             <Dugme tekst="Isprazni korpu" vrsta="opasno" onPress={() => obrisiZauvek(sve.filter(uKorpi), 'Isprazniti korpu?')} />
+          </View>
+        )}
+
+        {ponuda && (
+          <View style={st.ponuda}>
+            <Text style={st.ponudaNaslov}>{ponuda.naslov}</Text>
+            <Text style={st.obavestenjeTekst}>{ponuda.tekst}</Text>
+            <View style={st.ponudaDugmad}>
+              <Dugme tekst="Saznaj više" onPress={p.onNalog} />
+              <Dugme tekst="Ne sada" vrsta="sporedno" onPress={() => promeniPodesavanja({ ponudaSklonjena: Date.now() })} />
+            </View>
           </View>
         )}
 
@@ -281,7 +300,7 @@ export default function PocetnaScreen(p: Props) {
           akcije={[
             { naziv: 'Arhiva', ikona: 'arhiva', onPress: () => idiNa('arhiva') },
             { naziv: 'Korpa', ikona: 'korpa', onPress: () => idiNa('korpa') },
-            { naziv: 'Nalog i čuvanje', ikona: 'nalog', onPress: p.onNalog },
+            { naziv: 'Nalog i pretplata', ikona: 'nalog', onPress: p.onNalog },
             { naziv: 'Podešavanja', ikona: 'podesavanja', onPress: p.onPodesavanja }
           ]}
         />
@@ -332,6 +351,9 @@ const st = stilovi(() => ({
   prazno: { paddingTop: 72, paddingHorizontal: 20, maxWidth: 420, alignSelf: 'center', gap: 8 },
   praznoNaslov: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: B.tekst },
   obavestenje: { backgroundColor: B.upozorenje, borderRadius: 14, padding: 14, gap: 10, marginTop: 4 },
+  ponuda: { backgroundColor: B.akcenatSvetli, borderRadius: 14, padding: 14, gap: 8, marginTop: 4, marginBottom: 10, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  ponudaNaslov: { fontSize: 17, lineHeight: 23, fontWeight: '700', color: B.tekst },
+  ponudaDugmad: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
   obavestenjeTekst: { fontSize: 15, lineHeight: 21, color: B.tekst },
   dno: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12 },
   kucaj: { width: 56, height: 56, borderRadius: 28, backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija, alignItems: 'center', justifyContent: 'center', ...senka },
