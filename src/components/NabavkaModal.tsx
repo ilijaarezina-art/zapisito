@@ -84,110 +84,43 @@ export default function NabavkaModal({
   // Pametno diktiranje namirnica sa pauzom od 3 sec za novu stavku
   const [jeSnimanjeAktivno, setJeSnimanjeAktivno] = useState(false);
   const [glasStatus, setGlasStatus] = useState<string>('');
-  const pauzaTajmerRef = useRef<any>(null);
-  const tekuciGovorRef = useRef<string>('');
-  const poslednjiRawGovorRef = useRef<string>('');
-  const jeSnimanjeAktivnoRef = useRef<boolean>(false);
-
-  const zaustaviDiktiranje = () => {
-    if (pauzaTajmerRef.current) {
-      clearTimeout(pauzaTajmerRef.current);
-      pauzaTajmerRef.current = null;
-    }
-    if (tekuciGovorRef.current && tekuciGovorRef.current.trim().length > 1) {
-      ubaciStavkuIzGovora(tekuciGovorRef.current.trim());
-      tekuciGovorRef.current = '';
-    }
-    VoiceService.stopListening();
-    setJeSnimanjeAktivno(false);
-    jeSnimanjeAktivnoRef.current = false;
-    setGlasStatus('');
-  };
+  // Uvek najnovije stavke: govor stiže i dok se čuva
+  const stavkeRef = useRef(stavke);
+  stavkeRef.current = stavke;
 
   const ubaciStavkuIzGovora = (tekst: string) => {
     const parsed = parsirajTekst(tekst, 'nabavka');
-    if (parsed.stavke && parsed.stavke.length > 0) {
-      setStavke(prev => {
-        const nove = [...prev];
-        parsed.stavke!.forEach(ns => {
-          nove.push({
-            ...ns,
-            id: `glas_art_${Date.now()}_${Math.random()}`,
-            br: nove.length + 1,
-            kupljeno: false
-          });
-        });
-        return nove;
-      });
-      const prva = parsed.stavke[0];
-      setGlasStatus(`✅ Dodato: ${prva.opis} (${prva.kolicina || '1 kom'}) ↵`);
-      setTimeout(() => {
-        if (jeSnimanjeAktivnoRef.current) {
-          setGlasStatus('🎙️ Slušam sledeću namirnicu (pauza 3s = nova stavka)...');
-        }
-      }, 3000);
-    }
+    // Ako parser ne prepozna stavku, izgovoreno se upisuje kako jeste, da se ništa ne izgubi
+    const prepoznate: StavkaSpecifikacije[] = parsed.stavke?.length
+      ? parsed.stavke
+      : [{ opis: tekst.charAt(0).toUpperCase() + tekst.slice(1), kolicina: '1 kom', jed_mere: 'kom', iznos: 0, valuta: 'RSD' }];
+    const nove = [...stavkeRef.current];
+    prepoznate.forEach(ns => {
+      nove.push({ ...ns, id: `glas_${Date.now()}_${Math.random()}`, br: nove.length + 1, kupljeno: false });
+    });
+    stavkeRef.current = nove;
+    setStavke(nove);
+    setGlasStatus(`Dodato: ${prepoznate.map(s => s.opis).join(', ')}`);
   };
 
-  const pokreniDiktiranje = async () => {
+  const zaustaviDiktiranje = () => VoiceService.zaustavi();
+
+  const pokreniDiktiranje = () => {
     setJeSnimanjeAktivno(true);
-    jeSnimanjeAktivnoRef.current = true;
-    tekuciGovorRef.current = '';
-    poslednjiRawGovorRef.current = '';
-    setGlasStatus('🎙️ Slušam... Nabrajanje namirnica (pauza 3s dodaje stavku).');
-
-    const uspeh = await VoiceService.startListening({
-      lang: 'sr-RS',
-      onStart: () => {
-        setJeSnimanjeAktivno(true);
-        jeSnimanjeAktivnoRef.current = true;
-      },
-      onResult: (transkript: string) => {
-        if (!transkript || !transkript.trim()) return;
-
-        let novo = transkript;
-        const stari = poslednjiRawGovorRef.current;
-        if (stari && novo.startsWith(stari)) {
-          novo = novo.substring(stari.length).trim();
-        } else if (stari && novo.length > stari.length) {
-          novo = novo.substring(stari.length).trim();
-        }
-
-        tekuciGovorRef.current = novo;
-        if (novo.trim()) {
-          setGlasStatus(`🗣️ "${novo.trim()}" (pauzirajte 3s za unos)`);
-        }
-
-        if (pauzaTajmerRef.current) {
-          clearTimeout(pauzaTajmerRef.current);
-        }
-
-        pauzaTajmerRef.current = setTimeout(() => {
-          if (!jeSnimanjeAktivnoRef.current) return;
-          if (tekuciGovorRef.current && tekuciGovorRef.current.trim().length > 1) {
-            poslednjiRawGovorRef.current = transkript;
-            const zaUnos = tekuciGovorRef.current.trim();
-            tekuciGovorRef.current = '';
-            ubaciStavkuIzGovora(zaUnos);
-          }
-        }, 3000);
-      },
-      onError: () => {
-        zaustaviDiktiranje();
-      },
-      onEnd: () => {
+    setGlasStatus('Slušam... Pauza od 3 sekunde ili „nova stavka“ započinje sledeću.');
+    return VoiceService.diktiraj({
+      onPromena: s => { if (s.tekucaStavka) setGlasStatus(s.tekucaStavka); },
+      onStavka: ubaciStavkuIzGovora,
+      onGreska: (_kod, poruka) => {
         setJeSnimanjeAktivno(false);
-        jeSnimanjeAktivnoRef.current = false;
-        if (pauzaTajmerRef.current) {
-          clearTimeout(pauzaTajmerRef.current);
-          pauzaTajmerRef.current = null;
-        }
+        setGlasStatus('');
+        Alert.alert('Mikrofon', poruka);
+      },
+      onKraj: () => {
+        setJeSnimanjeAktivno(false);
+        setGlasStatus('');
       }
     });
-
-    if (!uspeh) {
-      zaustaviDiktiranje();
-    }
   };
 
   const toggleDiktiranje = () => {
@@ -198,14 +131,7 @@ export default function NabavkaModal({
     }
   };
 
-  useEffect(() => {
-    return () => {
-      if (pauzaTajmerRef.current) {
-        clearTimeout(pauzaTajmerRef.current);
-      }
-      VoiceService.stopListening();
-    };
-  }, []);
+  useEffect(() => () => VoiceService.prekini(), []);
 
   // Sinhronizacija kada se otvori drugi unos
   useEffect(() => {
@@ -334,11 +260,13 @@ export default function NabavkaModal({
   const potvrdiISacuvaj = async () => {
     setCuva(true);
     try {
+      await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u listu
+      const lista = stavkeRef.current;
       const azuriran: LokalniPodsetnik = {
         ...nabavka,
         naslov: naslov.trim() || 'Lista za nabavku',
-        stavke,
-        opis_zadatka: `Lista: ${stavke.map(s => `${s.opis} (${s.kolicina})`).slice(0, 4).join(', ')}${stavke.length > 4 ? '...' : ''}`,
+        stavke: lista,
+        opis_zadatka: `Lista: ${lista.map(s => `${s.opis} (${s.kolicina})`).slice(0, 4).join(', ')}${lista.length > 4 ? '...' : ''}`,
         tip_zabelezke: 'nabavka'
       };
 
@@ -419,6 +347,8 @@ export default function NabavkaModal({
               <TouchableOpacity
                 style={[styles.btnGlasNabavka, jeSnimanjeAktivno && styles.btnGlasNabavkaAktivno]}
                 onPress={toggleDiktiranje}
+                accessibilityRole="button"
+                accessibilityLabel={jeSnimanjeAktivno ? 'Završi diktiranje' : 'Diktiraj stavke'}
               >
                 <Text style={styles.btnGlasNabavkaTekst}>
                   {jeSnimanjeAktivno ? '⏹️' : '🎙️'}
@@ -658,6 +588,7 @@ const styles = StyleSheet.create({
   },
   brziUnosInput: {
     flex: 1,
+    minWidth: 0,
     height: 40,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
@@ -681,8 +612,8 @@ const styles = StyleSheet.create({
     fontSize: 13
   },
   btnGlasNabavka: {
-    height: 40,
-    width: 40,
+    height: 44,
+    width: 44,
     backgroundColor: '#ECFDF5',
     borderWidth: 1,
     borderColor: '#10B981',

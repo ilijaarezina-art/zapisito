@@ -1,9 +1,12 @@
 import { registerRootComponent } from 'expo';
-import { Platform, LogBox } from 'react-native';
+import { Alert, Platform, LogBox } from 'react-native';
 import App from './App';
 
 // Utišavanje internih react-native-web deprecation upozorenja na Web pregledaču
 if (Platform.OS === 'web') {
+  // react-native-web ne prikazuje Alert, pa su poruke o greškama na webu bile nevidljive
+  Alert.alert = (naslov, poruka) => window.alert([naslov, poruka].filter(Boolean).join('\n\n'));
+
   LogBox.ignoreLogs([
     'props.pointerEvents is deprecated',
     'shadow* style props are deprecated'

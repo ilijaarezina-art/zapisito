@@ -1,4 +1,4 @@
-import { StavkaSpecifikacije } from './storage';
+import type { StavkaSpecifikacije } from './storage';
 
 export interface ParsiraniPodsetnik {
   naslov?: string;
@@ -26,7 +26,7 @@ export interface ParsiraniPodsetnik {
 function normalizujJedinicuMere(jed: string): string {
   const j = jed.toLowerCase().trim();
   if (['m2', 'm²', 'kvadrat', 'kvadrata', 'kvadrata', 'kv'].includes(j)) return 'm²';
-  if (['kg', 'kilo', 'kila', 'kilogram', 'kilograma'].includes(j)) return 'kg';
+  if (['kg', 'kilo', 'kila', 'kile', 'kilogram', 'kilograma'].includes(j)) return 'kg';
   if (['kom', 'komada', 'komad'].includes(j)) return 'kom';
   if (['pak', 'pakovanje', 'pakovanja', 'paket'].includes(j)) return 'pak';
   if (['m', 'metar', 'metara', 'metra'].includes(j)) return 'm';
@@ -112,16 +112,17 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
   let ciljaniDatum: Date | null = null;
   if (t.includes('danas')) {
     ciljaniDatum = new Date(sada);
+  } else if (t.includes('prekosutra')) { // pre "sutra", jer ga sadrži
+    ciljaniDatum = new Date(sada);
+    ciljaniDatum.setDate(sada.getDate() + 2);
   } else if (t.includes('sutra')) {
     ciljaniDatum = new Date(sada);
     ciljaniDatum.setDate(sada.getDate() + 1);
-  } else if (t.includes('prekosutra')) {
-    ciljaniDatum = new Date(sada);
-    ciljaniDatum.setDate(sada.getDate() + 2);
   } else {
     const dani = ['nedelj', 'ponedeljak', 'utorak', 'sred', 'četvrtak', 'petak', 'subot'];
     for (let i = 0; i < dani.length; i++) {
-      if (t.includes(dani[i])) {
+      // Samo od početka reči: "ponedeljak" sadrži "nedelj"
+      if (new RegExp(`(^|[^a-zšđčćž])${dani[i]}`).test(t)) {
         ciljaniDatum = new Date(sada);
         const danasnjiDan = sada.getDay();
         let razlika = i - danasnjiDan;
@@ -177,10 +178,10 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
 
       // Regex za prepoznavanje:
       // A) Količina na početku: npr. "2 kg jabuka", "500 gr kave", "3 komada hleba", "2 glavice luka"
-      const kolStartMatch = cist.match(/^(\d+(?:[.,]\d+)?)\s*(kg|kila|kilogram|kilograma|g|gr|grama|gram|l|litra|litar|litara|ml|kom|komada|komad|pak|paket|pakovanje|pakovanja|kutija|kutije|džak|dzak|džaka|dzaka|džakova|dzakova|kanta|kante|kanti|m|metar|metara|flaša|flasa|flase|flaše|glavica|glavice|veza|veze)?\s+(.+)$/i);
+      const kolStartMatch = cist.match(/^(\d+(?:[.,]\d+)?)\s*(kg|kila|kile|kilogram|kilograma|g|gr|grama|gram|l|litra|litar|litara|ml|kom|komada|komad|pak|paket|pakovanje|pakovanja|kutija|kutije|džak|dzak|džaka|dzaka|džakova|dzakova|kanta|kante|kanti|m|metar|metara|flaša|flasa|flase|flaše|glavica|glavice|veza|veze)?\s+(.+)$/i);
 
       // B) Količina na kraju: npr. "Jabuke 2kg", "Banane 1 kg", "Kafa 200gr", "Beli luk 2 glavice", "Paprika 3 kom"
-      const kolEndMatch = cist.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kg|kila|kilogram|kilograma|g|gr|grama|gram|l|litra|litar|litara|ml|kom|komada|komad|pak|paket|pakovanje|pakovanja|kutija|kutije|džak|dzak|džaka|dzaka|džakova|dzakova|kanta|kante|kanti|m|metar|metara|flaša|flasa|flase|flaše|glavica|glavice|veza|veze)?$/i);
+      const kolEndMatch = cist.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kg|kila|kile|kilogram|kilograma|g|gr|grama|gram|l|litra|litar|litara|ml|kom|komada|komad|pak|paket|pakovanje|pakovanja|kutija|kutije|džak|dzak|džaka|dzaka|džakova|dzakova|kanta|kante|kanti|m|metar|metara|flaša|flasa|flase|flaše|glavica|glavice|veza|veze)?$/i);
 
       if (kolEndMatch && kolEndMatch[1].length > 1) {
         const artikal = kolEndMatch[1].trim();
@@ -258,7 +259,7 @@ export function parsirajTekst(tekst: string, tipKonteksta: 'posao' | 'nabavka' |
       // Detekcija šablona: "Podna keramička pločica 120 kvadrata po 2800 dinara"
       // ili "lepak za pločice 1200 kg po 95 dinara"
       // ili "fug masa 150 kg 320 dinara"
-      const stavkaRegex = /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(m2|m²|kvadrat|kvadrata|kv|kg|kila|kilogram|kilograma|kom|komada|komad|pak|pakovanje|pakovanja|m|metar|metara|l|litar|litara|džak|dzak|džaka|dzaka|džakova|dzakova)?\s+(?:po\s+)?(\d+(?:[.,]\d+)?)\s*(din|rsd|eur|evr|evra|evro|€)?$/i;
+      const stavkaRegex = /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(m2|m²|kvadrat|kvadrata|kv|kg|kila|kile|kilogram|kilograma|kom|komada|komad|pak|pakovanje|pakovanja|m|metar|metara|l|litar|litara|džak|dzak|džaka|dzaka|džakova|dzakova)?\s+(?:po\s+)?(\d+(?:[.,]\d+)?)\s*(din|rsd|eur|evr|evra|evro|€)?$/i;
 
       const m = l.match(stavkaRegex);
       if (m) {

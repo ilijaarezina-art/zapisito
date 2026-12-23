@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { StorageService, LokalniPodsetnik, KorisnikCache, LicencaCache } from '../services/storage';
 import { SyncService, DEFAULT_API_URL } from '../services/sync';
+import { citajDatum, pretplataVazi } from '../services/beleskeLogika';
 import { parsirajTekst, ParsiraniPodsetnik } from '../services/parser';
 import { PdfService } from '../services/pdfService';
 import { VoiceService } from '../services/voiceService';
@@ -27,18 +28,20 @@ import NabavkaModal from '../components/NabavkaModal';
 import ZakazaniPosaoModal from '../components/ZakazaniPosaoModal';
 
 interface HomeScreenProps {
-  korisnik: KorisnikCache;
+  /** null = rad bez naloga */
+  korisnik: KorisnikCache | null;
   onOdjava: () => void;
+  onOtvoriPrijavu: () => void;
   onOtvoriAdmin: () => void;
 }
 
-export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeScreenProps) {
+export default function HomeScreen({ korisnik, onOdjava, onOtvoriPrijavu, onOtvoriAdmin }: HomeScreenProps) {
   const { width: sirinaEkrana } = useWindowDimensions();
   const jeDesktopTablet = sirinaEkrana >= 640;
 
   const [podsetnici, setPodsetnici] = useState<LokalniPodsetnik[]>([]);
   const [licenca, setLicenca] = useState<LicencaCache | null>(null);
-  const [preostaloSati72, setPreostaloSati72] = useState<number>(72);
+  const [potrebnaPrijava, setPotrebnaPrijava] = useState(false);
   const [sinhronizuje, setSinhronizuje] = useState(false);
 
   // Modal za unos/govor i snimanje mikrofonom
@@ -54,12 +57,10 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
   const [aktivniChipFilter, setAktivniChipFilter] = useState<'svi' | 'danas' | 'kapara' | 'materijal'>('svi');
   const recognitionRef = useRef<any>(null);
 
-  // Pametna detekcija pauze u govoru (3 sec) za automatsko kreiranje novog reda u specifikaciji
-  const pauzaTajmerRef = useRef<any>(null);
-  const potvrdjeniRedoviRef = useRef<string[]>([]);
-  const tekuciGovorRef = useRef<string>('');
-  const poslednjiRawGovorRef = useRef<string>('');
-  const jeSnimanjeAktivnoRef = useRef<boolean>(false);
+  // Trenutni tekst i tip, dostupni i iz poziva koje šalje mikrofon
+  const tekstRef = useRef('');
+  const tipRef = useRef<'posao' | 'nabavka' | 'zakazano'>('posao');
+  const cuvaSeRef = useRef(false);
   const [pauzaStatusPoruka, setPauzaStatusPoruka] = useState<string>('');
 
   // Modal za naknadnu izmenu / doradu unosa posla
@@ -80,7 +81,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
 
   // Modal za izmenu profila
   const [editProfilOtvoren, setEditProfilOtvoren] = useState(false);
-  const [profilIme, setProfilIme] = useState(korisnik.ime || '');
+  const [profilIme, setProfilIme] = useState(korisnik?.ime || '');
   const [profilEmail, setProfilEmail] = useState('');
   const [profilTelefon, setProfilTelefon] = useState('');
   const [novaLozinka, setNovaLozinka] = useState('');
@@ -93,12 +94,16 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
 
     const lic = await StorageService.getLicenca();
     setLicenca(lic);
-
-    const status72 = await StorageService.proveriStatus72h();
-    setPreostaloSati72(status72.preostaloSati);
   };
 
+  const sinhronizujTiho = () =>
+    SyncService.izvrsiSinhronizaciju().then(rez => {
+      setPotrebnaPrijava(!!rez.potrebnaPrijava);
+      return ucitajPodatke();
+    });
+
   const sacuvajIzmeneProfila = async () => {
+    if (!korisnik) return;
     // Provera Emaila
     if (profilEmail.trim()) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -166,6 +171,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
   };
 
   const obrisiSopstveniNalog = () => {
+    if (!korisnik) return;
     if (korisnik.id === 1) {
       Alert.alert('Zaštićen nalog', 'Glavni Super Administrator (ilija) se ne može obrisati.');
       return;
@@ -174,7 +180,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
     // Za Web koristimo window.confirm ili standardni Alert
     if (Platform.OS === 'web') {
       const potvrdjeno = window.confirm(
-        `⚠️ TRAJNO BRISANJE NALOGA\n\nDa li ste sigurni da želite da trajno obrišete nalog "${korisnik.korisnicko_ime}"?\n\nSvi vaši poslovi, unosi i pretplata biće trajno izbrisani iz baze!`
+        `⚠️ TRAJNO BRISANJE NALOGA\n\nDa li ste sigurni da želite da trajno obrišete nalog "${korisnik.korisnicko_ime}"?\n\nSve beleške na serveru i pretplata biće trajno izbrisane. Beleške na ovom uređaju ostaju.`
       );
       if (potvrdjeno) {
         izvrsiBrisanjeNaloga();
@@ -182,7 +188,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
     } else {
       Alert.alert(
         '⚠️ Trajno brisanje naloga',
-        `Da li ste sigurni da želite da trajno obrišete nalog "${korisnik.korisnicko_ime}"?\n\nSvi vaši poslovi i podaci biće trajno obrisani iz baze!`,
+        `Da li ste sigurni da želite da trajno obrišete nalog "${korisnik.korisnicko_ime}"?\n\nSve beleške na serveru i pretplata biće trajno izbrisane. Beleške na ovom telefonu ostaju.`,
         [
           { text: 'Odustani', style: 'cancel' },
           { text: 'OBRIŠI NALOG', style: 'destructive', onPress: izvrsiBrisanjeNaloga }
@@ -192,6 +198,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
   };
 
   const izvrsiBrisanjeNaloga = async () => {
+    if (!korisnik) return;
     try {
       const isPhp = DEFAULT_API_URL.includes('.php');
       const url = isPhp ? `${DEFAULT_API_URL}?action=delete_account` : `${DEFAULT_API_URL}/auth/delete-account`;
@@ -208,7 +215,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
       const data = await res.json();
       if (res.ok) {
         Alert.alert('Obrisano', 'Vaš nalog je trajno obrisan iz baze.');
-        await StorageService.obrisiKorisnika();
+        await StorageService.odvojOdNaloga(korisnik.id);
         onOdjava();
       } else {
         Alert.alert('Greška', data.message || data.poruka);
@@ -220,12 +227,20 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
 
   useEffect(() => {
     ucitajPodatke();
+    // Aplikacija je ugašena usred diktiranja: vrati nedovršen unos
+    StorageService.getNacrt().then(n => {
+      if (!n?.tekst.trim()) return;
+      postaviTip(n.tip);
+      prikaziTekst(n.tekst);
+      setPauzaStatusPoruka('Vraćen je nedovršen unos.');
+      setModalOtvoren(true);
+    });
     // Pokušaj tihe sinhronizacije na startu ako ima neta
-    SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+    sinhronizujTiho();
 
     // Automatska periodična sinhronizacija na svakih 25 sekundi
     const syncInterval = setInterval(() => {
-      SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+      sinhronizujTiho();
     }, 25000);
 
     if (Platform.OS === 'web') {
@@ -237,186 +252,101 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
       VoiceService.isAvailable().then(avail => setSpeechPodrzan(avail));
     }
 
-    return () => clearInterval(syncInterval);
+    return () => {
+      clearInterval(syncInterval);
+      VoiceService.prekini();
+    };
   }, []);
 
   // Automatska sinhronizacija i osvežavanje pri promeni taba
   useEffect(() => {
     ucitajPodatke();
-    SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+    sinhronizujTiho();
   }, [glavniPrikaz]);
+
+  const postaviTip = (tip: 'posao' | 'nabavka' | 'zakazano') => {
+    tipRef.current = tip;
+    setAktivniTipSnimanja(tip);
+  };
+
+  const prikaziTekst = (tekst: string) => {
+    tekstRef.current = tekst;
+    setIzgovoreniTekst(tekst);
+    setParsirano(tekst.trim().length > 1 ? parsirajTekst(tekst, tipRef.current) : null);
+  };
+
+  // Kucanje: javi i diktatu, da sledeće izgovorene reči ne pregaze ispravku
+  const rukujIzmenomTeksta = (tekst: string) => {
+    prikaziTekst(tekst);
+    VoiceService.postaviTekst(tekst);
+  };
+
+  // Nedovršen unos se stalno čuva na telefonu
+  useEffect(() => {
+    if (!modalOtvoren || !izgovoreniTekst.trim()) return;
+    const t = setTimeout(() => {
+      StorageService.sacuvajNacrt({ tekst: izgovoreniTekst, tip: aktivniTipSnimanja });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [izgovoreniTekst, modalOtvoren, aktivniTipSnimanja]);
 
   const pokreniSnimanje = async () => {
     setJeSnimanjeAktivno(true);
-    jeSnimanjeAktivnoRef.current = true;
-
-    const uspeh = await VoiceService.startListening({
-      lang: 'sr-RS',
-      onStart: () => {
-        setJeSnimanjeAktivno(true);
-        jeSnimanjeAktivnoRef.current = true;
-      },
-      onResult: (transkript: string) => {
-        if (!transkript || !transkript.trim()) return;
-
-        // Odbacujemo deo koji je već potvrđen i smešten u prethodne redove
-        let novo = transkript;
-        const stariRaw = poslednjiRawGovorRef.current;
-        if (stariRaw && novo.startsWith(stariRaw)) {
-          novo = novo.substring(stariRaw.length).trim();
-        } else if (stariRaw && novo.length > stariRaw.length) {
-          novo = novo.substring(stariRaw.length).trim();
-        }
-
-        tekuciGovorRef.current = novo;
-
-        // Sastavi kompletan tekst: svi prethodni redovi + trenutni tekući govor
-        const sviRedovi = [...potvrdjeniRedoviRef.current];
-        if (novo.trim()) {
-          sviRedovi.push(novo.trim());
-        }
-        const ceoTekst = sviRedovi.join('\n');
-        rukujIzmenomTeksta(ceoTekst);
-
-        // Resetujemo tajmer pauze na 3000ms (3 sekunde tišine)
-        if (pauzaTajmerRef.current) {
-          clearTimeout(pauzaTajmerRef.current);
-        }
-
-        pauzaTajmerRef.current = setTimeout(() => {
-          if (!jeSnimanjeAktivnoRef.current) return;
-
-          // Ako postoji izgovoren tekst u tekućem segmentu duži od 1 karaktera
-          if (tekuciGovorRef.current && tekuciGovorRef.current.trim().length > 1) {
-            // DETEKTOVANA PAUZA OD 3 SEKUNDE!
-            // Zaključujemo tekuću stavku i pravimo novi red u specifikaciji!
-            potvrdjeniRedoviRef.current.push(tekuciGovorRef.current.trim());
-            poslednjiRawGovorRef.current = transkript;
-            tekuciGovorRef.current = '';
-
-            // Tekst dobija eksplicitni novi red \n
-            const noviTekstSaRedom = potvrdjeniRedoviRef.current.join('\n') + '\n';
-            rukujIzmenomTeksta(noviTekstSaRedom);
-
-            // Obaveštenje za korisnika
-            const brStavki = potvrdjeniRedoviRef.current.length;
-            setPauzaStatusPoruka(`↵ Pauza 3s: Stavka ${brStavki} fiksirana u specifikaciji! Sledeći red je spreman.`);
-            setTimeout(() => {
-              setPauzaStatusPoruka('');
-            }, 3500);
-          }
-        }, 3000);
-      },
-      onError: (err: string) => {
-        console.warn('VoiceService error:', err);
+    setPauzaStatusPoruka('');
+    const dosad = tekstRef.current.trim();
+    await VoiceService.diktiraj({
+      pocetniTekst: dosad ? dosad + '\n' : '',
+      onPromena: s => prikaziTekst(s.tekst),
+      onStavka: (_tekst, broj) => setPauzaStatusPoruka(`Stavka ${broj} je sačuvana. Nastavite sa sledećom.`),
+      onGreska: (_kod, poruka) => {
         setJeSnimanjeAktivno(false);
-        jeSnimanjeAktivnoRef.current = false;
-        if (pauzaTajmerRef.current) {
-          clearTimeout(pauzaTajmerRef.current);
-          pauzaTajmerRef.current = null;
-        }
-        if (err.includes('odbijen') || err.includes('not-allowed')) {
-          Alert.alert(
-            'Dozvola za mikrofon',
-            'Molimo odobrite pristup mikrofonu kako biste mogli da diktirate beleške glasom.'
-          );
-        }
+        Alert.alert('Mikrofon', poruka);
       },
-      onEnd: () => {
-        setJeSnimanjeAktivno(false);
-        jeSnimanjeAktivnoRef.current = false;
-        if (pauzaTajmerRef.current) {
-          clearTimeout(pauzaTajmerRef.current);
-          pauzaTajmerRef.current = null;
-        }
-      }
+      onKraj: () => setJeSnimanjeAktivno(false)
     });
-
-    if (!uspeh) {
-      setJeSnimanjeAktivno(false);
-      jeSnimanjeAktivnoRef.current = false;
-    }
   };
 
-  const zaustaviSnimanje = () => {
-    if (pauzaTajmerRef.current) {
-      clearTimeout(pauzaTajmerRef.current);
-      pauzaTajmerRef.current = null;
-    }
-    // Ako je ostao nezaključen segment govora, zaključujemo ga u redove
-    if (tekuciGovorRef.current && tekuciGovorRef.current.trim().length > 0) {
-      potvrdjeniRedoviRef.current.push(tekuciGovorRef.current.trim());
-      tekuciGovorRef.current = '';
-      const finalan = potvrdjeniRedoviRef.current.join('\n');
-      rukujIzmenomTeksta(finalan);
-    }
-    VoiceService.stopListening();
-    setJeSnimanjeAktivno(false);
-    jeSnimanjeAktivnoRef.current = false;
-  };
+  const zaustaviSnimanje = () => VoiceService.zaustavi();
 
   const otvoriModalZaGovor = (podrazumevaniTip?: 'posao' | 'nabavka' | 'zakazano') => {
-    const tip = podrazumevaniTip || (glavniPrikaz === 'nabavka' ? 'nabavka' : (glavniPrikaz === 'kalendar' ? 'zakazano' : 'posao'));
-    setAktivniTipSnimanja(tip);
-    setIzgovoreniTekst('');
-    setParsirano(null);
-    potvrdjeniRedoviRef.current = [];
-    tekuciGovorRef.current = '';
-    poslednjiRawGovorRef.current = '';
+    postaviTip(podrazumevaniTip || (glavniPrikaz === 'nabavka' ? 'nabavka' : (glavniPrikaz === 'kalendar' ? 'zakazano' : 'posao')));
+    prikaziTekst('');
     setPauzaStatusPoruka('');
-    if (pauzaTajmerRef.current) {
-      clearTimeout(pauzaTajmerRef.current);
-      pauzaTajmerRef.current = null;
-    }
     setModalOtvoren(true);
-    // Automatski pokreni nativni ili web mikrofon
-    setTimeout(() => {
-      pokreniSnimanje();
-    }, 200);
+    pokreniSnimanje();
   };
 
   const zatvoriModal = () => {
-    if (pauzaTajmerRef.current) {
-      clearTimeout(pauzaTajmerRef.current);
-      pauzaTajmerRef.current = null;
-    }
-    zaustaviSnimanje();
-    potvrdjeniRedoviRef.current = [];
-    tekuciGovorRef.current = '';
-    poslednjiRawGovorRef.current = '';
+    VoiceService.prekini();
+    setJeSnimanjeAktivno(false);
     setPauzaStatusPoruka('');
     setModalOtvoren(false);
-    setIzgovoreniTekst('');
-    setParsirano(null);
+    prikaziTekst('');
+    StorageService.obrisiNacrt();
   };
 
   const pokreniRucnuSinhronizaciju = async () => {
     setSinhronizuje(true);
     const rez = await SyncService.izvrsiSinhronizaciju();
+    setPotrebnaPrijava(!!rez.potrebnaPrijava);
     setSinhronizuje(false);
     await ucitajPodatke();
     Alert.alert('Sinhronizacija', rez.poruka);
   };
 
-  // Kada korisnik unese/izgovori tekst, odmah ga u hodu parsiramo u odnosu na izabrani tip dokumenta
-  const rukujIzmenomTeksta = (tekst: string) => {
-    setIzgovoreniTekst(tekst);
-    if (tekst.trim().length > 1) {
-      const rez = parsirajTekst(tekst, aktivniTipSnimanja);
-      setParsirano(rez);
-    } else {
-      setParsirano(null);
-    }
-  };
-
   // 1-klik čuvanje dokumenta
   const sacuvajNoviPodsetnik = async () => {
-    const aktuelnoParsirano = parsirano || parsirajTekst(izgovoreniTekst, aktivniTipSnimanja);
-    if (!aktuelnoParsirano) return;
-
+    if (cuvaSeRef.current) return;
+    cuvaSeRef.current = true;
     try {
+      // Sačekaj poslednje izgovorene reči, pa tek onda čuvaj
+      await VoiceService.zaustavi();
+      const tekst = tekstRef.current.trim();
+      if (!tekst) return;
+      const aktuelnoParsirano = parsirajTekst(tekst, tipRef.current);
+
       await StorageService.sacuvajPodsetnik({
-        sirovi_tekst: izgovoreniTekst,
+        sirovi_tekst: tekst,
         naslov: aktuelnoParsirano.naslov,
         klijent_ime: aktuelnoParsirano.klijent_ime,
         klijent_telefon: aktuelnoParsirano.klijent_telefon,
@@ -432,20 +362,19 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
         opis_zadatka: aktuelnoParsirano.opis_zadatka,
         napomene: aktuelnoParsirano.napomene,
         stavke: aktuelnoParsirano.stavke,
-        tip_zabelezke: aktivniTipSnimanja,
+        tip_zabelezke: tipRef.current,
         je_zavrseno: false
       });
 
-      zaustaviSnimanje();
-      setModalOtvoren(false);
-      setIzgovoreniTekst('');
-      setParsirano(null);
+      zatvoriModal();
       await ucitajPodatke();
 
       // Pozadinska sinhronizacija ako ima mreže
-      SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+      sinhronizujTiho();
     } catch (err: any) {
-      Alert.alert('Ograničenje', err.message);
+      Alert.alert('Greška', 'Beleška nije sačuvana: ' + (err?.message || ''));
+    } finally {
+      cuvaSeRef.current = false;
     }
   };
 
@@ -620,7 +549,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
       await ucitajPodatke();
 
       // Tiha sinhronizacija sa serverom
-      SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+      sinhronizujTiho();
       Alert.alert('Uspešno', 'Izmene posla su uspešno sačuvane!');
     } catch (err: any) {
       Alert.alert('Greška', 'Nije uspelo čuvanje izmena.');
@@ -638,25 +567,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
       await StorageService.obrisiPodsetnik(item.uuid_lokalni);
       await ucitajPodatke();
 
-      // Obriši i na serveru
-      try {
-        const isPhp = DEFAULT_API_URL.includes('.php');
-        const url = isPhp ? `${DEFAULT_API_URL}?action=delete_podsetnik` : `${DEFAULT_API_URL}/podsetnici/delete`;
-        await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${korisnik?.token || ''}`
-          },
-          body: JSON.stringify({
-            uuid_lokalni: item.uuid_lokalni,
-            korisnik_id: korisnik?.id
-          })
-        });
-      } catch (e) {
-        console.warn('Greška pri brisanju na serveru:', e);
-      }
-      await ucitajPodatke();
+      sinhronizujTiho(); // briše i na serveru, a bez interneta čim se veza vrati
     };
 
     if (Platform.OS === 'web') {
@@ -822,63 +733,65 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
           <Text style={styles.logoTekst}>🎙️ ZapišiTo</Text>
           <View style={styles.korisnikRow}>
             <Text style={styles.korisnikLabel}>
-              Korisnik: <Text style={{ color: '#fff', fontWeight: 'bold' }}>{korisnik.korisnicko_ime}</Text>
+              {korisnik ? <>Korisnik: <Text style={{ fontWeight: 'bold' }}>{korisnik.korisnicko_ime}</Text></> : 'Beleške na ovom uređaju'}
             </Text>
             {/* Olovka za izmenu podataka */}
-            <TouchableOpacity
+            {korisnik && <TouchableOpacity
               style={styles.btnIkonaEdit}
               onPress={() => setEditProfilOtvoren(true)}
               accessibilityLabel="Izmena profila"
             >
               <Text style={{ fontSize: 13 }}>✏️</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
 
             {/* Crvena kanta za trajno brisanje naloga */}
-            <TouchableOpacity
+            {korisnik && <TouchableOpacity
               style={styles.btnIkonaKanta}
               onPress={obrisiSopstveniNalog}
               accessibilityLabel="Obriši nalog"
             >
               <Text style={{ fontSize: 13 }}>🗑️</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
           </View>
         </View>
 
         <View style={styles.topDugmad}>
-          {korisnik.role_id === 1 && (
+          {korisnik?.role_id === 1 && (
             <TouchableOpacity style={styles.btnAdmin} onPress={onOtvoriAdmin}>
               <Text style={styles.btnAdminTekst}>👑 Admin</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity style={styles.btnOdjava} onPress={onOdjava}>
-            <Text style={styles.btnOdjavaTekst}>Izlaz</Text>
+          <TouchableOpacity style={styles.btnOdjava} onPress={korisnik ? onOdjava : onOtvoriPrijavu}>
+            <Text style={styles.btnOdjavaTekst}>{korisnik ? 'Izlaz' : 'Prijava'}</Text>
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* 72h Offline i status licence */}
+      {/* Gde se beleške čuvaju i status pretplate */}
       <View style={styles.bannerContainer}>
         <View style={styles.bannerRow}>
           <Text style={styles.bannerTekst}>
-            ⏱️ Offline limit: <Text style={{ fontWeight: 'bold' }}>{preostaloSati72}h preostalo</Text>
+            Beleške su na ovom uređaju, bez ograničenja
           </Text>
           <TouchableOpacity
             style={styles.btnSync}
-            onPress={pokreniRucnuSinhronizaciju}
+            onPress={potrebnaPrijava ? onOtvoriPrijavu : pokreniRucnuSinhronizaciju}
             disabled={sinhronizuje}
           >
             {sinhronizuje ? (
               <ActivityIndicator size="small" color="#fff" />
             ) : (
-              <Text style={styles.btnSyncTekst}>🔄 Sinhronizuj</Text>
+              <Text style={styles.btnSyncTekst}>{potrebnaPrijava ? 'Prijavi se ponovo' : 'Sinhronizuj'}</Text>
             )}
           </TouchableOpacity>
         </View>
 
         <Text style={styles.licencaTekst}>
-          {licenca?.token_active === 1
-            ? `🟢 Pretplata aktivna (važi do: ${licenca.token_expires_at ? new Date(licenca.token_expires_at).toLocaleDateString('sr-RS') : 'Trajno'})`
-            : `🟡 Besplatni unosi: ${licenca?.besplatni_unosi_iskorisceno || 0}/10 iskorišćeno`}
+          {potrebnaPrijava
+            ? 'Prijava je istekla. Beleške su sačuvane na uređaju, ali se ne čuvaju na serveru.'
+            : pretplataVazi(licenca)
+              ? `Pretplata aktivna do ${citajDatum(licenca?.token_expires_at)?.toLocaleDateString('sr-RS')}: čuvanje na serveru i poslovni PDF`
+              : 'Čuvanje na serveru i poslovni PDF su deo pretplate'}
         </Text>
       </View>
 
@@ -924,7 +837,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
           onAzuriraj={async (azuriran) => {
             await StorageService.azurirajPodsetnik(azuriran.uuid_lokalni, azuriran);
             await ucitajPodatke();
-            SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+            sinhronizujTiho();
           }}
         />
       )}
@@ -1287,8 +1200,13 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
             {/* Savet za pametno nabrajanje stavki sa 3s pauzom */}
             <View style={styles.pametniSavetRed}>
               <Text style={styles.pametniSavetTekst}>
-                ⚡ <Text style={{ fontWeight: 'bold' }}>Pauza od 3 sec:</Text> Čim napravite pauzu u govoru od 3 sekunde, automatski se kreira nov red u specifikaciji.
+                ⚡ <Text style={{ fontWeight: 'bold' }}>Pauza od 3 sec:</Text> ili reči „nova stavka“ započinju nov red.
               </Text>
+              {jeSnimanjeAktivno && (
+                <TouchableOpacity style={styles.btnNovaStavka} onPress={() => VoiceService.novaStavka()}>
+                  <Text style={styles.btnNovaStavkaTekst}>Nova stavka</Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             {/* Vizuelna notifikacija za detektovanu pauzu od 3 sekunde */}
@@ -1300,25 +1218,17 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
               </View>
             ) : null}
 
-            {/* Indikator preostalog broja karaktera (do 500) */}
+            {/* Naslov polja i dužina teksta */}
             <View style={styles.brojacKarakteraRed}>
               <Text style={styles.brojacKarakteraLabel}>
                 📝 {aktivniTipSnimanja === 'nabavka' ? 'Stavke za nabavku' : aktivniTipSnimanja === 'zakazano' ? 'Podaci o zakazanom poslu' : 'Specifikacija posla'}:
               </Text>
-              <Text
-                style={[
-                  styles.brojacKarakteraBroj,
-                  500 - izgovoreniTekst.length <= 50 && styles.brojacKarakteraUpozorenje
-                ]}
-              >
-                Preostalo još: {Math.max(0, 500 - izgovoreniTekst.length)} / 500 karaktera
-              </Text>
+              <Text style={styles.brojacKarakteraBroj}>{izgovoreniTekst.length} karaktera</Text>
             </View>
 
             <TextInput
               style={styles.modalInput}
               multiline
-              maxLength={500}
               placeholder={
                 aktivniTipSnimanja === 'nabavka'
                   ? "npr. Jabuke 2kg, Banane 1 kg, kafa 200gr, 2 hleba, mleko 1 litar"
@@ -1579,7 +1489,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
           onSacuvaj={async (azuriran) => {
             await StorageService.azurirajPodsetnik(azuriran.uuid_lokalni, azuriran);
             await ucitajPodatke();
-            SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+            sinhronizujTiho();
             if (Platform.OS === 'web') {
               window.alert('Specifikacija i promene su uspešno ažurirane!');
             } else {
@@ -1602,7 +1512,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
           onSacuvaj={async (azuriran) => {
             await StorageService.azurirajPodsetnik(azuriran.uuid_lokalni, azuriran);
             await ucitajPodatke();
-            SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+            sinhronizujTiho();
             if (Platform.OS === 'web') {
               window.alert('Lista za nabavku je uspešno ažurirana!');
             } else {
@@ -1625,7 +1535,7 @@ export default function HomeScreen({ korisnik, onOdjava, onOtvoriAdmin }: HomeSc
           onSacuvaj={async (azuriran) => {
             await StorageService.azurirajPodsetnik(azuriran.uuid_lokalni, azuriran);
             await ucitajPodatke();
-            SyncService.izvrsiSinhronizaciju().then(() => ucitajPodatke());
+            sinhronizujTiho();
             if (Platform.OS === 'web') {
               window.alert('Zakazani termin je uspešno ažuriran!');
             } else {
@@ -2628,6 +2538,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16
   },
+  btnNovaStavka: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    backgroundColor: '#1D4ED8'
+  },
+  btnNovaStavkaTekst: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   pauzaNotifikacijaKutija: {
     backgroundColor: '#ECFDF5',
     borderColor: '#10B981',

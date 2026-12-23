@@ -1,0 +1,362 @@
+/**
+ * Diktiranje po stavkama, nezavisno od mikrofona (motor se prosleđuje).
+ *
+ * Prepoznavanje govora šalje dve vrste rezultata:
+ *  - privremeni: tekst celine koja još traje, svaki put ispočetka
+ *  - završni: konačan tekst te celine; sledeći rezultat počinje NOVU celinu
+ * Zato se završni tekst uvek dodaje, a samo privremeni zamenjuje.
+ */
+
+export interface DogadjajiMotora {
+  pocetak: () => void;
+  rezultat: (tekst: string, zavrsni: boolean) => void;
+  greska: (kod: string, poruka?: string) => void;
+  kraj: () => void;
+}
+
+export interface MotorGovora {
+  /** Pretraživači na Androidu u svakoj celini ponavljaju i prethodnu. */
+  ponavljaPrethodno?: boolean;
+  pokreni: (d: DogadjajiMotora) => Promise<void>;
+  /** Završi i predaj poslednji rezultat. */
+  stani: () => void;
+  /** Prekini bez rezultata. */
+  prekini: () => void;
+}
+
+export interface StanjeDiktata {
+  tekst: string;
+  tekucaStavka: string;
+}
+
+export interface OpcijeDiktata {
+  pocetniTekst?: string;
+  pauzaMs?: number;
+  onPocetak?: () => void;
+  onPromena?: (s: StanjeDiktata) => void;
+  onStavka?: (tekst: string, redniBroj: number) => void;
+  onGreska?: (kod: string, poruka: string) => void;
+  onKraj?: (tekst: string) => void;
+}
+
+const CIRILICA: Record<string, string> = {
+  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', ђ: 'đ', е: 'e', ж: 'ž', з: 'z', и: 'i', ј: 'j', к: 'k',
+  л: 'l', љ: 'lj', м: 'm', н: 'n', њ: 'nj', о: 'o', п: 'p', р: 'r', с: 's', т: 't', ћ: 'ć', у: 'u',
+  ф: 'f', х: 'h', ц: 'c', ч: 'č', џ: 'dž', ш: 'š'
+};
+
+/** Prepoznavanje za sr-RS ume da vrati ćirilicu, a ostatak aplikacije radi sa latinicom. */
+export function uLatinicu(tekst: string): string {
+  return tekst.replace(/[\u0400-\u04FF]/g, z => {
+    const malo = z.toLowerCase();
+    const lat = CIRILICA[malo];
+    if (!lat) return z;
+    return z === malo ? lat : lat.charAt(0).toUpperCase() + lat.slice(1);
+  });
+}
+
+const KOMANDA_NOVA_STAVKA = /(?:^|[\s,.;])(?:(?:nova|sledeća|sledeca)\s+stavka|novi\s+red)(?=$|[\s,.;:])[\s,.;:]*/i;
+
+const spoji = (a: string, b: string) => [a.trim(), b.trim()].filter(Boolean).join(' ');
+
+export class SastavljacGovora {
+  private stavke: string[] = [];
+  private tekuca = '';
+  private privremeno = '';
+  private poslednjaCelina = '';
+  private preskociReci = 0;
+  private ponavljaPrethodno: boolean;
+
+  constructor(ponavljaPrethodno = false) {
+    this.ponavljaPrethodno = ponavljaPrethodno;
+  }
+
+  /** Vraća stavke koje su ovim rezultatom zaključene. */
+  primi(sirovo: string, zavrsni: boolean): string[] {
+    const ceo = uLatinicu(sirovo).trim();
+    let tekst = ceo;
+
+    if (this.ponavljaPrethodno && this.poslednjaCelina) {
+      const pre = this.poslednjaCelina;
+      if (tekst.toLowerCase() === pre.toLowerCase()) tekst = '';
+      else if (tekst.toLowerCase().startsWith(pre.toLowerCase() + ' ')) tekst = tekst.slice(pre.length).trim();
+    }
+    if (this.preskociReci > 0) {
+      tekst = tekst.split(/\s+/).slice(this.preskociReci).join(' ');
+    }
+
+    if (!zavrsni) {
+      this.privremeno = tekst;
+      return [];
+    }
+    this.privremeno = '';
+    this.preskociReci = 0;
+    if (ceo) this.poslednjaCelina = ceo;
+    return this.dodaj(tekst);
+  }
+
+  private dodaj(tekst: string): string[] {
+    const zakljucene: string[] = [];
+    const delovi = tekst.split(KOMANDA_NOVA_STAVKA);
+    delovi.forEach((deo, i) => {
+      if (i > 0) zakljucene.push(...this.zakljuciStavku());
+      this.tekuca = spoji(this.tekuca, deo);
+    });
+    return zakljucene;
+  }
+
+  /** Mikrofon se ugasio pre završnog rezultata: sačuvaj ono što je već viđeno. */
+  potvrdiPrivremeno(): string[] {
+    const t = this.privremeno;
+    this.privremeno = '';
+    this.preskociReci = 0;
+    this.poslednjaCelina = '';
+    return t ? this.dodaj(t) : [];
+  }
+
+  zakljuciStavku(): string[] {
+    const t = this.tekuca.trim();
+    this.tekuca = '';
+    if (!t) return [];
+    this.stavke.push(t);
+    return [t];
+  }
+
+  /** Ručna izmena teksta dok snimanje traje. Reči koje su već u polju se ne dodaju ponovo. */
+  postaviTekst(tekst: string) {
+    const redovi = tekst.split('\n');
+    this.tekuca = redovi.pop() || '';
+    this.stavke = redovi;
+    if (this.privremeno) {
+      this.preskociReci += this.privremeno.split(/\s+/).length;
+      this.privremeno = '';
+    }
+  }
+
+  get imaPrivremeno() { return !!this.privremeno; }
+  get brojStavki() { return this.stavke.filter(s => s.trim()).length; }
+
+  stanje(): StanjeDiktata {
+    const tekucaStavka = spoji(this.tekuca, this.privremeno);
+    // Dok korisnik kuca, razmak na kraju reda mora da ostane
+    const zaPrikaz = this.privremeno ? tekucaStavka : this.tekuca;
+    return { tekst: [...this.stavke, zaPrikaz].join('\n'), tekucaStavka };
+  }
+}
+
+const KONACNE_GRESKE = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'];
+const PORUKE: Record<string, string> = {
+  'not-allowed': 'Pristup mikrofonu nije odobren. Dozvolite mikrofon u podešavanjima.',
+  'service-not-allowed': 'Prepoznavanje govora nije dostupno na ovom uređaju.',
+  'audio-capture': 'Mikrofon nije dostupan. Možda ga koristi druga aplikacija.',
+  'language-not-supported': 'Srpski govor nije podržan na ovom uređaju.',
+  network: 'Prepoznavanje govora trenutno nema vezu sa internetom. Izgovoreni tekst je sačuvan.',
+  prekidi: 'Mikrofon se stalno prekida. Izgovoreni tekst je sačuvan, pokušajte ponovo.'
+};
+
+const MAX_BRZIH_PREKIDA = 6;
+const MAX_MREZNIH_GRESAKA = 3;
+const TISINA_ZA_GASENJE_MS = 60000;
+const CEKANJE_ZAVRSNOG_MS = 1500;
+
+export class Diktat {
+  private motor: MotorGovora;
+  private o: OpcijeDiktata;
+  private s: SastavljacGovora;
+  private sesija = 0;
+  private aktivan = false;
+  private zavrsen = false;
+  private pocetakSesije = 0;
+  private biloRezultata = false;
+  private brziPrekidi = 0;
+  private mrezneGreske = 0;
+  private pauzaIstekla = false;
+  private tPauza: any = null;
+  private tTisina: any = null;
+  private tRestart: any = null;
+  private tKraj: any = null;
+  private cekaKraj: (() => void) | null = null;
+
+  constructor(motor: MotorGovora, opcije: OpcijeDiktata) {
+    this.motor = motor;
+    this.o = opcije;
+    this.s = new SastavljacGovora(motor.ponavljaPrethodno);
+    if (opcije.pocetniTekst) this.s.postaviTekst(opcije.pocetniTekst);
+  }
+
+  get radi() { return this.aktivan; }
+
+  async pokreni(): Promise<boolean> {
+    this.aktivan = true;
+    this.osveziTisinu();
+    await this.otvoriSesiju();
+    return this.aktivan;
+  }
+
+  /** Završava diktat, sačeka poslednje reči i vraća ceo tekst. */
+  async zaustavi(): Promise<string> {
+    if (!this.zavrsen) {
+      const cekaj = this.aktivan && !this.tRestart;
+      this.aktivan = false;
+      if (cekaj) {
+        await new Promise<void>(resi => {
+          this.cekaKraj = resi;
+          setTimeout(resi, CEKANJE_ZAVRSNOG_MS);
+          this.motor.stani();
+        });
+      }
+      this.zavrsi();
+    }
+    return this.s.stanje().tekst.trim();
+  }
+
+  /** Gasi mikrofon bez ijednog daljeg poziva nazad (zatvoren ekran). */
+  prekini() {
+    if (this.zavrsen) return;
+    this.zavrsen = true;
+    this.aktivan = false;
+    this.sesija++;
+    this.ocistiTajmere();
+    this.motor.prekini();
+    this.cekaKraj?.();
+  }
+
+  novaStavka() {
+    if (this.s.imaPrivremeno) {
+      // Sačekaj završni rezultat, inače bi se iste reči pojavile dvaput
+      this.pauzaIstekla = true;
+      return;
+    }
+    this.javiStavke(this.s.zakljuciStavku());
+    this.javiPromenu();
+  }
+
+  postaviTekst(tekst: string) {
+    this.s.postaviTekst(tekst);
+    this.osveziTisinu();
+    this.zakaziPauzu();
+  }
+
+  private async otvoriSesiju() {
+    const id = ++this.sesija;
+    const moja = () => id === this.sesija && !this.zavrsen;
+    this.pocetakSesije = Date.now();
+    this.biloRezultata = false;
+    try {
+      await this.motor.pokreni({
+        pocetak: () => { if (moja()) this.o.onPocetak?.(); },
+        rezultat: (t, z) => { if (moja()) this.naRezultat(t, z); },
+        greska: (k, p) => { if (moja()) this.naGresku(k, p); },
+        kraj: () => { if (moja()) this.naKraj(); }
+      });
+    } catch (e: any) {
+      if (moja()) this.odustani('greska', e?.message || 'Mikrofon nije mogao da se pokrene.');
+    }
+  }
+
+  private naRezultat(tekst: string, zavrsni: boolean) {
+    if (!tekst.trim() && !zavrsni) return;
+    this.biloRezultata = true;
+    this.brziPrekidi = 0;
+    this.mrezneGreske = 0;
+    this.osveziTisinu();
+    const zakljucene = this.s.primi(tekst, zavrsni);
+    this.javiStavke(zakljucene);
+    if (zavrsni && this.pauzaIstekla) {
+      this.pauzaIstekla = false;
+      this.javiStavke(this.s.zakljuciStavku());
+    } else {
+      this.pauzaIstekla = false;
+      this.zakaziPauzu();
+    }
+    this.javiPromenu();
+  }
+
+  private naGresku(kod: string, poruka?: string) {
+    if (KONACNE_GRESKE.includes(kod)) {
+      this.odustani(kod, PORUKE[kod]);
+      return;
+    }
+    if (kod === 'network' && ++this.mrezneGreske >= MAX_MREZNIH_GRESAKA) {
+      this.odustani(kod, PORUKE.network);
+      return;
+    }
+    // Ostalo (tišina, zauzet servis) nije kraj diktata: posle greške stiže "kraj"
+    // i sesija se otvara ponovo. Ako "kraj" izostane, ne čekamo ga zauvek.
+    const id = this.sesija;
+    if (this.tKraj) clearTimeout(this.tKraj);
+    this.tKraj = setTimeout(() => {
+      if (id === this.sesija && !this.zavrsen) this.naKraj();
+    }, 1000);
+  }
+
+  private naKraj() {
+    if (this.tKraj) { clearTimeout(this.tKraj); this.tKraj = null; }
+    this.javiStavke(this.s.potvrdiPrivremeno());
+    if (this.pauzaIstekla) {
+      this.pauzaIstekla = false;
+      this.javiStavke(this.s.zakljuciStavku());
+    }
+    this.javiPromenu();
+
+    if (!this.aktivan) {
+      this.cekaKraj?.();
+      return;
+    }
+    const kratko = Date.now() - this.pocetakSesije < 1000 && !this.biloRezultata;
+    this.brziPrekidi = kratko ? this.brziPrekidi + 1 : 0;
+    if (this.brziPrekidi >= MAX_BRZIH_PREKIDA) {
+      this.odustani('prekidi', PORUKE.prekidi);
+      return;
+    }
+    this.sesija++; // zakasneli događaji ugašene sesije se ne računaju
+    this.tRestart = setTimeout(() => {
+      this.tRestart = null;
+      if (this.aktivan) this.otvoriSesiju();
+    }, 200 + this.brziPrekidi * 300);
+  }
+
+  private odustani(kod: string, poruka: string) {
+    this.aktivan = false;
+    this.motor.prekini();
+    this.zavrsi();
+    this.o.onGreska?.(kod, poruka);
+  }
+
+  private zavrsi() {
+    if (this.zavrsen) return;
+    this.zavrsen = true;
+    this.sesija++;
+    this.ocistiTajmere();
+    this.javiStavke(this.s.potvrdiPrivremeno());
+    this.javiStavke(this.s.zakljuciStavku());
+    this.javiPromenu();
+    this.cekaKraj?.();
+    this.o.onKraj?.(this.s.stanje().tekst.trim());
+  }
+
+  private zakaziPauzu() {
+    if (this.tPauza) clearTimeout(this.tPauza);
+    this.tPauza = setTimeout(() => {
+      if (!this.aktivan) return;
+      this.novaStavka();
+    }, this.o.pauzaMs ?? 3000);
+  }
+
+  private osveziTisinu() {
+    if (this.tTisina) clearTimeout(this.tTisina);
+    this.tTisina = setTimeout(() => { if (this.aktivan) this.zaustavi(); }, TISINA_ZA_GASENJE_MS);
+  }
+
+  private ocistiTajmere() {
+    [this.tPauza, this.tTisina, this.tRestart, this.tKraj].forEach(t => t && clearTimeout(t));
+    this.tPauza = this.tTisina = this.tRestart = this.tKraj = null;
+  }
+
+  private javiStavke(stavke: string[]) {
+    const ukupno = this.s.brojStavki;
+    stavke.forEach((t, i) => this.o.onStavka?.(t, ukupno - stavke.length + i + 1));
+  }
+
+  private javiPromenu() { this.o.onPromena?.(this.s.stanje()); }
+}

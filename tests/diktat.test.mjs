@@ -1,0 +1,100 @@
+import test, { mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { Diktat, SastavljacGovora, uLatinicu } from '../src/services/diktat.ts';
+
+test('dve celine: nista se ne sece i ne prepisuje (stari kvar)', () => {
+  const s = new SastavljacGovora();
+  s.primi('podna plocica', false);
+  s.primi('podna pločica 120 kvadrata', true);
+  s.primi('lepak za pločice hiljadu dvesta kilograma', true);
+  assert.equal(s.stanje().tekst, 'podna pločica 120 kvadrata lepak za pločice hiljadu dvesta kilograma');
+});
+test('ista rec izgovorena dvaput ostaje dvaput', () => {
+  const s = new SastavljacGovora();
+  s.primi('jedan', true); s.primi('jedan', true);
+  assert.equal(s.stanje().tekst, 'jedan jedan');
+});
+test('pretrazivac na Androidu ponavlja prethodnu celinu', () => {
+  const s = new SastavljacGovora(true);
+  s.primi('dva hleba', true); s.primi('dva hleba i mleko', false); s.primi('dva hleba i mleko', true); s.primi('dva hleba i mleko', true);
+  assert.equal(s.stanje().tekst, 'dva hleba i mleko');
+});
+test('govorna komanda deli stavke', () => {
+  const s = new SastavljacGovora();
+  assert.deepEqual(s.primi('hleb nova stavka mleko sledeća stavka jaja', true), ['hleb', 'mleko']);
+  assert.equal(s.stanje().tekst, 'hleb\nmleko\njaja');
+  const n = new SastavljacGovora(); n.primi('obnova stavka', true);
+  assert.equal(n.stanje().tekst, 'obnova stavka');
+});
+test('cirilica u latinicu', () => assert.equal(uLatinicu('Љубљана џак чекић Ђорђе'), 'Ljubljana džak čekić Đorđe'));
+test('rucna izmena usred reci se ne duplira niti gubi', () => {
+  const s = new SastavljacGovora();
+  s.primi('dva', true); s.primi('kila jabuka', false);
+  s.postaviTekst('tri kila jabuka');
+  s.primi('kila jabuka crvenih', true);
+  assert.equal(s.stanje().tekst, 'tri kila jabuka crvenih');
+});
+
+function pripremi(opcije = {}) {
+  let d; const motor = { sesija: 0, stao: 0, prekinut: 0, async pokreni(x) { d = x; motor.sesija++; }, stani() { motor.stao++; opcije.naStani?.(d); }, prekini() { motor.prekinut++; } };
+  const log = { stavke: [], greske: [], kraj: [], tekst: '' };
+  const dik = new Diktat(motor, { ...opcije, onStavka: t => log.stavke.push(t), onGreska: k => log.greske.push(k), onKraj: t => log.kraj.push(t), onPromena: s => { log.tekst = s.tekst; } });
+  return { dik, motor, log, d: () => d };
+}
+const sa = fn => async () => { mock.timers.enable({ apis: ['setTimeout', 'Date'] }); try { await fn(ms => mock.timers.tick(ms)); } finally { mock.timers.reset(); } };
+
+test('pauza 3s zakljucuje stavku', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni();
+  d().rezultat('hleb', true); tik(2900); assert.deepEqual(log.stavke, []);
+  tik(200); assert.deepEqual(log.stavke, ['hleb']);
+  d().rezultat('mleko', true); assert.equal(log.tekst, 'hleb\nmleko');
+}));
+test('pauza pre zavrsnog rezultata: stavka jednom, bez duplikata', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni();
+  d().rezultat('dva hleba', false); tik(3100); assert.deepEqual(log.stavke, []);
+  d().rezultat('2 hleba', true); assert.deepEqual(log.stavke, ['2 hleba']);
+}));
+test('prekid sesije: privremeni tekst ostaje i slusanje se nastavlja', sa(async tik => {
+  const { dik, motor, log, d } = pripremi(); await dik.pokreni(); tik(2000);
+  d().rezultat('kupi ekser', false); d().kraj(); assert.equal(log.tekst, 'kupi ekser');
+  tik(300); assert.equal(motor.sesija, 2);
+  d().rezultat('i čekić', true); assert.equal(log.tekst, 'kupi ekser i čekić');
+}));
+test('zakasneli dogadjaj stare sesije se ignorise', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni(); const stara = d(); tik(2000);
+  stara.kraj(); tik(300); stara.rezultat('duh', true); stara.kraj(); assert.equal(log.tekst, '');
+  assert.equal(dik.radi, true);
+}));
+test('zaustavi ceka poslednje reci', sa(async () => {
+  const { dik, log, d } = pripremi({ naStani: x => { x.rezultat('poslednje reči', true); x.kraj(); } });
+  await dik.pokreni(); d().rezultat('poslednje', false);
+  assert.equal(await dik.zaustavi(), 'poslednje reči');
+  assert.deepEqual(log.stavke, ['poslednje reči']); assert.equal(log.kraj.length, 1);
+}));
+test('zaustavi kad motor cuti: istekne i sacuva privremeno', sa(async tik => {
+  const { dik, d } = pripremi(); await dik.pokreni(); d().rezultat('nešto', false);
+  const p = dik.zaustavi(); tik(1600); assert.equal(await p, 'nešto');
+}));
+test('odbijen mikrofon staje, bez beskonacnog pokretanja', sa(async tik => {
+  const { dik, motor, log, d } = pripremi(); await dik.pokreni(); d().greska('not-allowed'); d().kraj(); tik(5000);
+  assert.deepEqual(log.greske, ['not-allowed']); assert.equal(motor.sesija, 1); assert.equal(dik.radi, false);
+}));
+test('tisina nije greska, ali posle 60s se gasi', sa(async tik => {
+  const { dik, motor, log, d } = pripremi({ naStani: x => x.kraj() }); await dik.pokreni();
+  for (let i = 0; i < 9; i++) { tik(5000); d().greska('no-speech'); d().kraj(); tik(300); await null; }
+  assert.equal(dik.radi, true); assert.equal(motor.sesija, 10);
+  tik(20000); await null; await null; assert.equal(dik.radi, false); assert.deepEqual(log.greske, []);
+}));
+test('stalni trenutni prekidi se prijave', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni();
+  for (let i = 0; i < 10 && dik.radi; i++) { d().kraj(); tik(3000); await null; }
+  assert.deepEqual(log.greske, ['prekidi']);
+}));
+test('prekini ne zove nista vise', sa(async tik => {
+  const { dik, log, d } = pripremi(); await dik.pokreni(); d().rezultat('a', true); dik.prekini();
+  d().rezultat('b', true); d().kraj(); tik(90000); assert.deepEqual(log.stavke, []); assert.deepEqual(log.kraj, []);
+}));
+test('nastavak na postojeci tekst', sa(async () => {
+  const { dik, log, d } = pripremi({ pocetniTekst: 'hleb\n' }); await dik.pokreni(); d().rezultat('mleko', true);
+  assert.equal(log.tekst, 'hleb\nmleko');
+}));

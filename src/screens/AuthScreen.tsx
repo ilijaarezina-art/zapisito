@@ -16,9 +16,10 @@ import { DEFAULT_API_URL } from '../services/sync';
 
 interface AuthScreenProps {
   onUspesanLogin: (korisnik: KorisnikCache) => void;
+  onNazad: () => void;
 }
 
-export default function AuthScreen({ onUspesanLogin }: AuthScreenProps) {
+export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps) {
   const [jeRegistracija, setJeRegistracija] = useState(false);
   const [korisnickoIme, setKorisnickoIme] = useState('');
   const [lozinka, setLozinka] = useState('');
@@ -124,14 +125,7 @@ export default function AuthScreen({ onUspesanLogin }: AuthScreenProps) {
           poslednja_sinhronizacija: data.korisnik.server_vreme || new Date().toISOString()
         };
 
-        // Provera da li je drugi nalog ulogovan
-        const prethodniKorisnik = await StorageService.getKorisnik();
-        if (prethodniKorisnik && prethodniKorisnik.id !== data.korisnik.id) {
-          await StorageService.ocistiLokalnePodsetnike();
-        }
-
-        await StorageService.sacuvajKorisnika(korisnikData);
-        await StorageService.sacuvajLicencu(licencaData);
+        await StorageService.prijavi(korisnikData, licencaData);
         onUspesanLogin(korisnikData);
       }
     } catch (err: any) {
@@ -154,12 +148,12 @@ export default function AuthScreen({ onUspesanLogin }: AuthScreenProps) {
           <Text style={styles.podnaslov}>
             Glasovni asistent za majstore i terence
           </Text>
-          <Text style={styles.badgeOffline}>⚡ Radi i bez interneta do 72h</Text>
+          <Text style={styles.badgeOffline}>Beleške rade i bez naloga</Text>
         </View>
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>
-            {jeRegistracija ? 'Nova Registracija (10 besplatnih)' : 'Prijava na nalog'}
+            {jeRegistracija ? 'Nova registracija' : 'Prijava na nalog'}
           </Text>
 
           {statusPoruka && (
@@ -264,8 +258,12 @@ export default function AuthScreen({ onUspesanLogin }: AuthScreenProps) {
             <Text style={styles.btnPrebaciTekst}>
               {jeRegistracija
                 ? 'Već imate nalog? Prijavite se'
-                : 'Nemate nalog? Registrujte se (10 besplatnih unosa)'}
+                : 'Nemate nalog? Registrujte se'}
             </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.btnPrebaci} onPress={onNazad}>
+            <Text style={styles.btnPrebaciTekst}>Nastavi bez naloga</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>

@@ -1,4 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import { BeleskeBaza } from './beleskeBaza';
+import { Brisanje, pretplataVazi, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
 
 export interface StavkaSpecifikacije {
   id?: string;
@@ -36,6 +39,15 @@ export interface LokalniPodsetnik {
   je_zavrseno: boolean;
   kreirano_na_uredjaju: string;
   is_synced: boolean;
+  /** Nalog kome beleška pripada; prazno = napravljena bez naloga. */
+  vlasnik_id?: number | null;
+  /** Vreme poslednje izmene na ovom uređaju. */
+  izmenjeno?: string;
+}
+
+export interface Nacrt {
+  tekst: string;
+  tip: 'posao' | 'nabavka' | 'zakazano';
 }
 
 export interface LicencaCache {
@@ -55,152 +67,170 @@ export interface KorisnikCache {
 }
 
 const STORAGE_KEYS = {
-  PODSETNICI: 'zapisito_podsetnici_v1',
+  STARI_PODSETNICI: 'zapisito_podsetnici_v1',
   LICENCA: 'zapisito_licenca_v1',
-  KORISNIK: 'zapisito_korisnik_v1'
+  KORISNIK: 'zapisito_korisnik_v1',
+  POSLEDNJI_KORISNIK: 'zapisito_poslednji_korisnik_v1',
+  BRISANJA: 'zapisito_brisanja_v1',
+  NACRT: 'zapisito_nacrt_v1'
 };
 
+async function citajJson<T>(kljuc: string, podrazumevano: T): Promise<T> {
+  const raw = await AsyncStorage.getItem(kljuc);
+  return raw ? JSON.parse(raw) : podrazumevano;
+}
+
+/** Beleške iz verzija do 1.0.15. Stari zapis se ne briše, ostaje kao rezerva. */
+async function stareBeleske(): Promise<LokalniPodsetnik[]> {
+  const stare = await citajJson<LokalniPodsetnik[]>(STORAGE_KEYS.STARI_PODSETNICI, []);
+  const korisnik = await citajJson<KorisnikCache | null>(STORAGE_KEYS.KORISNIK, null);
+  return stare.map(b => ({ ...b, vlasnik_id: korisnik?.id ?? null }));
+}
+
+// Upisi idu jedan za drugim, da sinhronizacija i korisnik ne pregaze jedno drugom izmene
+let red: Promise<unknown> = Promise.resolve();
+function redom<T>(rad: () => Promise<T>): Promise<T> {
+  const rez = red.then(rad, rad);
+  red = rez.catch(() => {});
+  return rez;
+}
+
+const sveSaTelefona = () => BeleskeBaza.sve(stareBeleske);
+
+async function aktivniVlasnik(): Promise<number | null> {
+  const k = await citajJson<KorisnikCache | null>(STORAGE_KEYS.KORISNIK, null);
+  return k ? k.id : citajJson<number | null>(STORAGE_KEYS.POSLEDNJI_KORISNIK, null);
+}
+
 export const StorageService = {
-  // Provera 72h offline pravila
-  async proveriStatus72h(): Promise<{ isteklo72h: boolean; preostaloSati: number }> {
-    const licenca = await this.getLicenca();
-    if (!licenca || !licenca.poslednja_sinhronizacija) {
-      // Ako nikada nije sinhronizovano, a nema tokena, zahtevamo internet
-      return { isteklo72h: false, preostaloSati: 72 };
-    }
-
-    const sada = new Date().getTime();
-    const zadnjiSync = new Date(licenca.poslednja_sinhronizacija).getTime();
-    const prosloSati = (sada - zadnjiSync) / (1000 * 60 * 60);
-
-    const preostalo = Math.max(0, 72 - prosloSati);
-    return {
-      isteklo72h: prosloSati > 72,
-      preostaloSati: Math.round(preostalo * 10) / 10
-    };
-  },
-
-  // Provera prava na unos (Pretplata ili 10 besplatnih)
-  async daLiKorisnikMozeDaSacuva(): Promise<{ moze: boolean; razlog?: string }> {
-    const status72 = await this.proveriStatus72h();
-    if (status72.isteklo72h) {
-      return {
-        moze: false,
-        razlog: 'Istekao je period rada bez interneta (72h). Povežite se na internet radi sinhronizacije i obnove licence.'
-      };
-    }
-
-    const licenca = await this.getLicenca();
-    if (!licenca) {
-      return { moze: true }; // Novi unos pre prvog sync-a
-    }
-
-    const sada = new Date();
-    const imaAktivnuPretplatu =
-      licenca.token_active === 1 &&
-      licenca.token_expires_at &&
-      new Date(licenca.token_expires_at) > sada;
-
-    if (imaAktivnuPretplatu) {
-      return { moze: true };
-    }
-
-    // Provera besplatnih unosa
-    if (licenca.besplatni_unosi_iskorisceno >= 10) {
-      return {
-        moze: false,
-        razlog: 'Iskoristili ste svih 10 besplatnih unosa. Za neograničen rad kontaktirajte administratora za aktivaciju mesečne pretplate.'
-      };
-    }
-
-    return { moze: true };
-  },
-
-  // Čuvanje podsetnika u lokalnoj bazi telefona
   async sacuvajPodsetnik(podsetnik: Omit<LokalniPodsetnik, 'uuid_lokalni' | 'is_synced' | 'kreirano_na_uredjaju'>): Promise<LokalniPodsetnik> {
-    const provera = await this.daLiKorisnikMozeDaSacuva();
-    if (!provera.moze) {
-      throw new Error(provera.razlog);
-    }
-
-    const uuid = 'local_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-    const novi: LokalniPodsetnik = {
-      ...podsetnik,
-      uuid_lokalni: uuid,
-      is_synced: false,
-      kreirano_na_uredjaju: new Date().toISOString()
-    };
-
-    const lista = await this.getSviPodsetnici();
-    lista.unshift(novi);
-    await AsyncStorage.setItem(STORAGE_KEYS.PODSETNICI, JSON.stringify(lista));
-
-    // Ako korisnik nema pretplatu, uvećaj lokalni brojač
-    const licenca = await this.getLicenca();
-    if (licenca && licenca.token_active === 0) {
-      licenca.besplatni_unosi_iskorisceno += 1;
-      await this.sacuvajLicencu(licenca);
-    }
-
-    return novi;
+    return redom(async () => {
+      const sada = new Date().toISOString();
+      const nova: LokalniPodsetnik = {
+        ...podsetnik,
+        uuid_lokalni: 'local_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9),
+        vlasnik_id: (await this.getKorisnik())?.id ?? null,
+        is_synced: false,
+        kreirano_na_uredjaju: sada,
+        izmenjeno: sada
+      };
+      await BeleskeBaza.upisi([nova], stareBeleske);
+      return nova;
+    });
   },
 
   async getSviPodsetnici(): Promise<LokalniPodsetnik[]> {
-    const raw = await AsyncStorage.getItem(STORAGE_KEYS.PODSETNICI);
-    return raw ? JSON.parse(raw) : [];
+    const vreme = (b: LokalniPodsetnik) => new Date(b.kreirano_na_uredjaju).getTime() || 0;
+    return vidljiveBeleske(await sveSaTelefona(), await aktivniVlasnik()).sort((a, b) => vreme(b) - vreme(a));
   },
 
   async azurirajPodsetnik(uuid: string, updates: Partial<LokalniPodsetnik>): Promise<void> {
-    const lista = await this.getSviPodsetnici();
-    const index = lista.findIndex(p => p.uuid_lokalni === uuid);
-    if (index !== -1) {
-      lista[index] = { ...lista[index], ...updates, is_synced: false };
-      await AsyncStorage.setItem(STORAGE_KEYS.PODSETNICI, JSON.stringify(lista));
-    }
+    return redom(async () => {
+      const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
+      if (!b) return;
+      const nova = {
+        ...b,
+        ...updates,
+        // Ekran može da drži stariju kopiju, a ova polja vodi sinhronizacija
+        uuid_lokalni: b.uuid_lokalni,
+        server_id: b.server_id,
+        vlasnik_id: b.vlasnik_id,
+        is_synced: false,
+        izmenjeno: new Date().toISOString()
+      };
+      await BeleskeBaza.upisi([nova], stareBeleske);
+    });
   },
 
   async obrisiPodsetnik(uuid: string): Promise<void> {
-    const lista = await this.getSviPodsetnici();
-    const filtrirano = lista.filter(p => p.uuid_lokalni !== uuid);
-    await AsyncStorage.setItem(STORAGE_KEYS.PODSETNICI, JSON.stringify(filtrirano));
+    return redom(async () => {
+      const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
+      if (b?.vlasnik_id != null) {
+        // Pamti se dok server ne potvrdi, da se beleška ne bi vratila sa servera
+        const brisanja = await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, []);
+        brisanja.push({ uuid, vlasnik_id: b.vlasnik_id });
+        await AsyncStorage.setItem(STORAGE_KEYS.BRISANJA, JSON.stringify(brisanja));
+      }
+      await BeleskeBaza.obrisi([uuid], stareBeleske);
+    });
   },
 
-  async ocistiLokalnePodsetnike(): Promise<void> {
-    await AsyncStorage.removeItem(STORAGE_KEYS.PODSETNICI);
+  // ---------------- Sinhronizacija ----------------
+  async getZaSlanje(korisnikId: number): Promise<LokalniPodsetnik[]> {
+    return zaSlanje(await sveSaTelefona(), korisnikId, await this.imaPretplatu());
   },
 
-  async spojiSaServerPodsetnicima(serverPodsetnici: LokalniPodsetnik[]): Promise<LokalniPodsetnik[]> {
-    const lokalni = await this.getSviPodsetnici();
-    const mapa = new Map<string, LokalniPodsetnik>();
+  async getBrisanja(korisnikId: number): Promise<Brisanje[]> {
+    return (await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, [])).filter(b => b.vlasnik_id === korisnikId);
+  },
 
-    // 1. Stavi postojeće lokalne u mapu
-    for (const p of lokalni) {
-      mapa.set(p.uuid_lokalni, p);
-    }
+  async potvrdiBrisanje(uuid: string): Promise<void> {
+    return redom(async () => {
+      const ostala = (await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, [])).filter(b => b.uuid !== uuid);
+      await AsyncStorage.setItem(STORAGE_KEYS.BRISANJA, JSON.stringify(ostala));
+    });
+  },
 
-    // 2. Prođi kroz server unose i spoji
-    for (const s of serverPodsetnici) {
-      const postojeci = mapa.get(s.uuid_lokalni);
-      if (!postojeci) {
-        // Nije postojao lokalno na ovom uređaju — dodajemo ga sa servera
-        mapa.set(s.uuid_lokalni, { ...s, is_synced: true });
-      } else {
-        // Postoji lokalno: ako je lokalni bio sinhronizovan, preuzmi najnovije sa servera
-        if (postojeci.is_synced) {
-          mapa.set(s.uuid_lokalni, { ...postojeci, ...s, is_synced: true });
+  async primeniSinhronizaciju(odgovor: any, poslato: Map<string, string | undefined>, potvrdjenaBrisanja: Brisanje[], korisnikId: number): Promise<void> {
+    return redom(async () => {
+      const brisanja = [...potvrdjenaBrisanja, ...(await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, []))];
+      const izmenjene = primeniOdgovor(await sveSaTelefona(), odgovor, poslato, brisanja, korisnikId);
+      if (izmenjene.length) await BeleskeBaza.upisi(izmenjene, stareBeleske);
+    });
+  },
+
+  // ---------------- Nacrt (nedovršen unos) ----------------
+  getNacrt: () => citajJson<Nacrt | null>(STORAGE_KEYS.NACRT, null),
+  sacuvajNacrt: (n: Nacrt) => AsyncStorage.setItem(STORAGE_KEYS.NACRT, JSON.stringify(n)),
+  obrisiNacrt: () => AsyncStorage.removeItem(STORAGE_KEYS.NACRT),
+
+  // ---------------- Prijava i odjava ----------------
+  /** Beleške napravljene bez naloga prelaze na nalog. Tuđe se ne diraju, samo se ne prikazuju. */
+  async prijavi(korisnik: KorisnikCache, licenca: LicencaCache): Promise<void> {
+    return redom(async () => {
+      const sve = await sveSaTelefona();
+      const bezVlasnika = sve.filter(b => b.vlasnik_id == null).map(b => ({ ...b, vlasnik_id: korisnik.id }));
+      if (bezVlasnika.length) await BeleskeBaza.upisi(bezVlasnika, stareBeleske);
+      await this.sacuvajKorisnika(korisnik);
+      await this.sacuvajLicencu(licenca);
+      await AsyncStorage.setItem(STORAGE_KEYS.POSLEDNJI_KORISNIK, JSON.stringify(korisnik.id));
+    });
+  },
+
+  /**
+   * Na telefonu beleške ostaju. Na webu (računar može da bude zajednički) uklanjaju se one
+   * koje su bezbedno na serveru, a neposlate ostaju da ne bi bile izgubljene.
+   */
+  async odjavi(): Promise<void> {
+    return redom(async () => {
+      const k = await this.getKorisnik();
+      if (k) {
+        const sve = await sveSaTelefona(); // pre brisanja naloga, zbog prenosa starih beležaka
+        await AsyncStorage.setItem(STORAGE_KEYS.POSLEDNJI_KORISNIK, JSON.stringify(k.id));
+        if (Platform.OS === 'web') {
+          const naServeru = sve.filter(b => b.vlasnik_id === k.id && b.is_synced).map(b => b.uuid_lokalni);
+          await BeleskeBaza.obrisi(naServeru, stareBeleske);
         }
       }
-    }
-
-    const spojenaLista = Array.from(mapa.values());
-    spojenaLista.sort((a, b) => {
-      const da = new Date(a.kreirano_na_uredjaju).getTime() || 0;
-      const db = new Date(b.kreirano_na_uredjaju).getTime() || 0;
-      return db - da;
+      await AsyncStorage.removeItem(STORAGE_KEYS.KORISNIK);
+      await AsyncStorage.removeItem(STORAGE_KEYS.LICENCA);
     });
+  },
 
-    await AsyncStorage.setItem(STORAGE_KEYS.PODSETNICI, JSON.stringify(spojenaLista));
-    return spojenaLista;
+  /** Posle brisanja naloga beleške na telefonu ostaju, ali više ne pripadaju nijednom nalogu. */
+  async odvojOdNaloga(korisnikId: number): Promise<void> {
+    return redom(async () => {
+      const njegove = (await sveSaTelefona()).filter(b => b.vlasnik_id === korisnikId);
+      await BeleskeBaza.upisi(
+        njegove.map(b => ({ ...b, vlasnik_id: null, server_id: undefined, is_synced: false })),
+        stareBeleske
+      );
+    });
+  },
+
+  // ---------------- Pretplata ----------------
+  async imaPretplatu(): Promise<boolean> {
+    return pretplataVazi(await this.getLicenca());
   },
 
   // Licenca i Korisnik
@@ -220,9 +250,5 @@ export const StorageService = {
 
   async sacuvajKorisnika(korisnik: KorisnikCache): Promise<void> {
     await AsyncStorage.setItem(STORAGE_KEYS.KORISNIK, JSON.stringify(korisnik));
-  },
-
-  async obrisiKorisnika(): Promise<void> {
-    await AsyncStorage.removeItem(STORAGE_KEYS.KORISNIK);
   }
 };

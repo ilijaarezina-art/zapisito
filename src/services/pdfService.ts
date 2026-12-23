@@ -1,7 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform, Alert } from 'react-native';
-import { LokalniPodsetnik, KorisnikCache } from './storage';
+import { LokalniPodsetnik, KorisnikCache, StorageService } from './storage';
 
 export const PdfService = {
   generisiHtml(item: LokalniPodsetnik, majstor: KorisnikCache): string {
@@ -228,7 +228,14 @@ export const PdfService = {
     `;
   },
 
-  async otvoriIliPodeliPdf(item: LokalniPodsetnik, majstor: KorisnikCache): Promise<void> {
+  async otvoriIliPodeliPdf(item: LokalniPodsetnik, majstor: KorisnikCache | null): Promise<void> {
+    if (!majstor || !(await StorageService.imaPretplatu())) {
+      Alert.alert(
+        'Poslovni PDF je deo pretplate',
+        'Beleške su besplatne i neograničene. Za predračune u PDF-u i čuvanje na serveru potrebni su nalog i aktivna pretplata.'
+      );
+      return;
+    }
     try {
       const html = this.generisiHtml(item, majstor);
 
@@ -255,7 +262,7 @@ export const PdfService = {
     }
   },
 
-  async generisiIDeliPdf(item: LokalniPodsetnik, majstor: KorisnikCache): Promise<void> {
+  async generisiIDeliPdf(item: LokalniPodsetnik, majstor: KorisnikCache | null): Promise<void> {
     return this.otvoriIliPodeliPdf(item, majstor);
   }
 };

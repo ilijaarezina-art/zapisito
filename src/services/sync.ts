@@ -1,82 +1,94 @@
-import { StorageService, LokalniPodsetnik, LicencaCache } from './storage';
+import { StorageService } from './storage';
 
-// LIVE SERVER API URL
 export const DEFAULT_API_URL = 'https://bookmymusic.rs/zapisito/api.php';
 
+export interface RezultatSinhronizacije {
+  uspeh: boolean;
+  poruka: string;
+  /** Token je istekao ili je iz stare verzije: korisnik treba ponovo da se prijavi. */
+  potrebnaPrijava?: boolean;
+}
+
+function posalji(akcija: string, token: string, telo: object) {
+  return fetch(`${DEFAULT_API_URL}?action=${akcija}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(telo)
+  });
+}
+
+let uToku: Promise<RezultatSinhronizacije> | null = null;
+
 export const SyncService = {
-  async izvrsiSinhronizaciju(apiUrl: string = DEFAULT_API_URL): Promise<{ uspeh: boolean; poruka: string; greska?: string }> {
-    try {
-      const korisnik = await StorageService.getKorisnik();
-      if (!korisnik || !korisnik.token) {
-        return { uspeh: false, poruka: 'Korisnik nije prijavljen.' };
-      }
+  /** Ako sinhronizacija već traje, vraća nju umesto da pokrene drugu. */
+  izvrsiSinhronizaciju(): Promise<RezultatSinhronizacije> {
+    if (!uToku) uToku = sinhronizuj().finally(() => { uToku = null; });
+    return uToku;
+  },
 
-      // 1. Pripremi nesinhronizovane unose
-      const svi = await StorageService.getSviPodsetnici();
-      const nesinhronizovani = svi.filter(p => !p.is_synced);
-
-      // Podrška i za Node.js backend (/sync) i za cPanel PHP backend (api.php?action=sync)
-      const isPhpBackend = apiUrl.includes('.php');
-      const url = isPhpBackend
-        ? `${apiUrl}?action=sync&korisnik_id=${korisnik.id}`
-        : `${apiUrl}/sync`;
-
-      // 2. Pošalji na server
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${korisnik.token}`
-        },
-        body: JSON.stringify({
-          korisnik_id: korisnik.id,
-          lokalni_unosi: nesinhronizovani
-        })
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        return { uspeh: false, poruka: errData.message || errData.poruka || 'Greška u komunikaciji sa serverom.' };
-      }
-
-      const data = await response.json();
-
-      // 3. Označi poslate kao sinhronizovane
-      if (data.snimljeni_uuid && Array.isArray(data.snimljeni_uuid)) {
-        for (const item of data.snimljeni_uuid) {
-          await StorageService.azurirajPodsetnik(item.uuid_lokalni, {
-            is_synced: true,
-            server_id: item.server_id
-          });
-        }
-      }
-
-      // 4. Dvosmerna sinhronizacija: primi sve podsetnike sa servera i spoji u lokalnu bazu
-      if (data.server_podsetnici && Array.isArray(data.server_podsetnici)) {
-        await StorageService.spojiSaServerPodsetnicima(data.server_podsetnici);
-      }
-
-      // 5. Ažuriraj lokalnu licencu i resetuj 72h tajmer
-      if (data.licenca) {
-        const novaLicenca: LicencaCache = {
-          token_active: data.licenca.token_active,
-          token_expires_at: data.licenca.token_expires_at,
-          besplatni_unosi_iskorisceno: data.licenca.besplatni_unosi_iskorisceno,
-          poslednja_sinhronizacija: data.licenca.server_vreme || new Date().toISOString()
-        };
-        await StorageService.sacuvajLicencu(novaLicenca);
-      }
-
-      return {
-        uspeh: true,
-        poruka: `Sinhronizacija uspešna. Preneto ${nesinhronizovani.length} unosa.`
-      };
-    } catch (err: any) {
-      return {
-        uspeh: false,
-        poruka: 'Nema internet konekcije. Aplikacija nastavlja lokalni rad (do 72h).',
-        greska: err.message
-      };
-    }
+  async odjaviSaServera(token: string): Promise<void> {
+    try { await posalji('logout', token, {}); } catch (e) { /* bez interneta: token sam ističe */ }
   }
 };
+
+async function sinhronizuj(): Promise<RezultatSinhronizacije> {
+  try {
+    const korisnik = await StorageService.getKorisnik();
+    if (!korisnik?.token) {
+      return { uspeh: false, poruka: 'Beleške su sačuvane na ovom uređaju. Za rezervnu kopiju se prijavite.' };
+    }
+
+    const imaoPretplatu = await StorageService.imaPretplatu();
+    const potvrdjena = [];
+    for (const b of await StorageService.getBrisanja(korisnik.id)) {
+      const r = await posalji('delete_podsetnik', korisnik.token, { uuid_lokalni: b.uuid });
+      if (!r.ok) break;
+      potvrdjena.push(b);
+    }
+
+    const unosi = await StorageService.getZaSlanje(korisnik.id);
+    const poslato = new Map(unosi.map(b => [b.uuid_lokalni, b.izmenjeno]));
+    const odgovor = await posalji('sync', korisnik.token, { verzija_api: 2, lokalni_unosi: unosi });
+    const podaci = await odgovor.json().catch(() => ({}));
+    if (!odgovor.ok) {
+      return {
+        uspeh: false,
+        poruka: podaci.message || 'Greška u komunikaciji sa serverom.',
+        potrebnaPrijava: odgovor.status === 401
+      };
+    }
+
+    // Korisnik se možda odjavio ili promenio nalog dok je odgovor putovao
+    const i_dalje = await StorageService.getKorisnik();
+    if (i_dalje?.id !== korisnik.id) return { uspeh: false, poruka: 'Nalog je promenjen.' };
+
+    await StorageService.primeniSinhronizaciju(podaci, poslato, potvrdjena, korisnik.id);
+    for (const b of potvrdjena) await StorageService.potvrdiBrisanje(b.uuid);
+
+    if (podaci.licenca) {
+      await StorageService.sacuvajLicencu({
+        token_active: podaci.licenca.token_active,
+        token_expires_at: podaci.licenca.token_expires_at,
+        besplatni_unosi_iskorisceno: podaci.licenca.besplatni_unosi_iskorisceno,
+        poslednja_sinhronizacija: podaci.licenca.server_vreme || new Date().toISOString()
+      });
+    }
+    if (podaci.potrebna_prijava) {
+      return { uspeh: false, poruka: 'Prijavite se ponovo da bi se beleške čuvale na serveru.', potrebnaPrijava: true };
+    }
+    const imaPretplatu = await StorageService.imaPretplatu();
+    // Pretplata je upravo aktivirana: pošalji odmah i beleške koje su dosad bile samo na telefonu
+    if (imaPretplatu && !imaoPretplatu) return sinhronizuj();
+    const preostalo = (await StorageService.getZaSlanje(korisnik.id)).length;
+    return {
+      uspeh: true,
+      poruka: imaPretplatu
+        ? preostalo
+          ? `Još ${preostalo} beleški čeka slanje na server. Sačuvane su na ovom uređaju.`
+          : 'Sve beleške su sačuvane i na serveru.'
+        : 'Beleške su sačuvane na ovom uređaju. Čuvanje novih na serveru je deo pretplate.'
+    };
+  } catch (e) {
+    return { uspeh: false, poruka: 'Nema veze sa serverom. Beleške su sačuvane na ovom uređaju.' };
+  }
+}

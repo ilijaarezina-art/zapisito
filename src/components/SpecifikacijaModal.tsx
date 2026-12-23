@@ -18,7 +18,7 @@ import { VoiceService } from '../services/voiceService';
 interface SpecifikacijaModalProps {
   vidljiv: boolean;
   posao: LokalniPodsetnik | null;
-  korisnik: KorisnikCache;
+  korisnik: KorisnikCache | null;
   onZatvori: () => void;
   onSacuvaj: (azuriran: LokalniPodsetnik) => Promise<void>;
 }
@@ -98,110 +98,43 @@ export default function SpecifikacijaModal({
   // Pametno diktiranje stavki sa detekcijom pauze od 3 sec za novu stavku
   const [jeSnimanjeAktivno, setJeSnimanjeAktivno] = useState(false);
   const [glasStatus, setGlasStatus] = useState<string>('');
-  const pauzaTajmerRef = useRef<any>(null);
-  const tekuciGovorRef = useRef<string>('');
-  const poslednjiRawGovorRef = useRef<string>('');
-  const jeSnimanjeAktivnoRef = useRef<boolean>(false);
-
-  const zaustaviDiktiranjeStavki = () => {
-    if (pauzaTajmerRef.current) {
-      clearTimeout(pauzaTajmerRef.current);
-      pauzaTajmerRef.current = null;
-    }
-    if (tekuciGovorRef.current && tekuciGovorRef.current.trim().length > 1) {
-      ubaciStavkuIzTeksta(tekuciGovorRef.current.trim());
-      tekuciGovorRef.current = '';
-    }
-    VoiceService.stopListening();
-    setJeSnimanjeAktivno(false);
-    jeSnimanjeAktivnoRef.current = false;
-    setGlasStatus('');
-  };
+  // Uvek najnovije stavke: govor stiže i dok se čuva
+  const stavkeRef = useRef(stavke);
+  stavkeRef.current = stavke;
 
   const ubaciStavkuIzTeksta = (tekst: string) => {
     const parsed = parsirajTekst(tekst, 'posao');
-    if (parsed.stavke && parsed.stavke.length > 0) {
-      setStavke(prev => {
-        const nove = [...prev];
-        parsed.stavke!.forEach(ns => {
-          nove.push({
-            ...ns,
-            id: `glas_${Date.now()}_${Math.random()}`,
-            br: nove.length + 1,
-            valuta
-          });
-        });
-        return nove;
-      });
-      const prva = parsed.stavke[0];
-      setGlasStatus(`✅ Dodato: ${prva.opis} (${prva.kolicina} ${prva.jed_mere || ''}) ↵`);
-      setTimeout(() => {
-        if (jeSnimanjeAktivnoRef.current) {
-          setGlasStatus('🎙️ Slušam sledeću stavku (pauza 3s = nov red)...');
-        }
-      }, 3000);
-    }
+    // Ako parser ne prepozna stavku, izgovoreno se upisuje kako jeste, da se ništa ne izgubi
+    const prepoznate: StavkaSpecifikacije[] = parsed.stavke?.length
+      ? parsed.stavke
+      : [{ opis: tekst.charAt(0).toUpperCase() + tekst.slice(1), kolicina: 1, jed_mere: 'kom', jed_cena: 0, iznos: 0, valuta: 'RSD' }];
+    const nove = [...stavkeRef.current];
+    prepoznate.forEach(ns => {
+      nove.push({ ...ns, id: `glas_${Date.now()}_${Math.random()}`, br: nove.length + 1, valuta });
+    });
+    stavkeRef.current = nove;
+    setStavke(nove);
+    setGlasStatus(`Dodato: ${prepoznate.map(s => s.opis).join(', ')}`);
   };
 
-  const pokreniDiktiranjeStavki = async () => {
+  const zaustaviDiktiranjeStavki = () => VoiceService.zaustavi();
+
+  const pokreniDiktiranjeStavki = () => {
     setJeSnimanjeAktivno(true);
-    jeSnimanjeAktivnoRef.current = true;
-    tekuciGovorRef.current = '';
-    poslednjiRawGovorRef.current = '';
-    setGlasStatus('🎙️ Slušam... Izgovorite stavku i napravite pauzu od 3 sekunde.');
-
-    const uspeh = await VoiceService.startListening({
-      lang: 'sr-RS',
-      onStart: () => {
-        setJeSnimanjeAktivno(true);
-        jeSnimanjeAktivnoRef.current = true;
-      },
-      onResult: (transkript: string) => {
-        if (!transkript || !transkript.trim()) return;
-
-        let novo = transkript;
-        const stari = poslednjiRawGovorRef.current;
-        if (stari && novo.startsWith(stari)) {
-          novo = novo.substring(stari.length).trim();
-        } else if (stari && novo.length > stari.length) {
-          novo = novo.substring(stari.length).trim();
-        }
-
-        tekuciGovorRef.current = novo;
-        if (novo.trim()) {
-          setGlasStatus(`🗣️ "${novo.trim()}" (pauzirajte 3s za novi red)`);
-        }
-
-        if (pauzaTajmerRef.current) {
-          clearTimeout(pauzaTajmerRef.current);
-        }
-
-        pauzaTajmerRef.current = setTimeout(() => {
-          if (!jeSnimanjeAktivnoRef.current) return;
-          if (tekuciGovorRef.current && tekuciGovorRef.current.trim().length > 1) {
-            poslednjiRawGovorRef.current = transkript;
-            const zaUnos = tekuciGovorRef.current.trim();
-            tekuciGovorRef.current = '';
-            ubaciStavkuIzTeksta(zaUnos);
-          }
-        }, 3000);
-      },
-      onError: () => {
-        zaustaviDiktiranjeStavki();
-      },
-      onEnd: () => {
+    setGlasStatus('Slušam... Pauza od 3 sekunde ili „nova stavka“ započinje sledeću.');
+    return VoiceService.diktiraj({
+      onPromena: s => { if (s.tekucaStavka) setGlasStatus(s.tekucaStavka); },
+      onStavka: ubaciStavkuIzTeksta,
+      onGreska: (_kod, poruka) => {
         setJeSnimanjeAktivno(false);
-        jeSnimanjeAktivnoRef.current = false;
-        if (pauzaTajmerRef.current) {
-          clearTimeout(pauzaTajmerRef.current);
-          pauzaTajmerRef.current = null;
-        }
+        setGlasStatus('');
+        Alert.alert('Mikrofon', poruka);
+      },
+      onKraj: () => {
+        setJeSnimanjeAktivno(false);
+        setGlasStatus('');
       }
     });
-
-    if (!uspeh) {
-      zaustaviDiktiranjeStavki();
-    }
   };
 
   const toggleDiktiranjeStavki = () => {
@@ -212,19 +145,15 @@ export default function SpecifikacijaModal({
     }
   };
 
-  useEffect(() => {
-    return () => {
-      if (pauzaTajmerRef.current) {
-        clearTimeout(pauzaTajmerRef.current);
-      }
-      VoiceService.stopListening();
-    };
-  }, []);
+  useEffect(() => () => VoiceService.prekini(), []);
 
   // Proračuni
-  const ukupnoBezPdv = stavke.reduce((sum, s) => sum + (Number(s.iznos) || 0), 0);
-  const pdvIznos = obracunajPdv ? Math.round(ukupnoBezPdv * 0.2) : 0;
-  const ukupnoSaPdv = ukupnoBezPdv + pdvIznos;
+  const izracunaj = (lista: StavkaSpecifikacije[]) => {
+    const iznos = lista.reduce((sum, s) => sum + (Number(s.iznos) || 0), 0);
+    const pdv = obracunajPdv ? Math.round(iznos * 0.2) : 0;
+    return { iznos, pdv_iznos: pdv, ukupno_sa_pdv: iznos + pdv };
+  };
+  const { iznos: ukupnoBezPdv, pdv_iznos: pdvIznos, ukupno_sa_pdv: ukupnoSaPdv } = izracunaj(stavke);
 
   const izmeniStavku = (index: number, polje: keyof StavkaSpecifikacije, vrednost: any) => {
     const kopija = [...stavke];
@@ -274,15 +203,14 @@ export default function SpecifikacijaModal({
   const potvrdiISacuvaj = async () => {
     setCuva(true);
     try {
+      await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u specifikaciju
       const azuriran: LokalniPodsetnik = {
         ...posao,
         naslov: naslov.trim(),
-        stavke,
-        iznos: ukupnoBezPdv,
+        stavke: stavkeRef.current,
+        ...izracunaj(stavkeRef.current),
         obracunaj_pdv: obracunajPdv,
         pdv_procenat: 20,
-        pdv_iznos: pdvIznos,
-        ukupno_sa_pdv: ukupnoSaPdv,
         valuta,
         napomene: napomene.trim(),
         tip_zabelezke: 'posao'
@@ -300,14 +228,13 @@ export default function SpecifikacijaModal({
   const podeliIliStampajPdf = async () => {
     setDeliPdf(true);
     try {
+      await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u specifikaciju
       const azuriran: LokalniPodsetnik = {
         ...posao,
         naslov: naslov.trim(),
-        stavke,
-        iznos: ukupnoBezPdv,
+        stavke: stavkeRef.current,
+        ...izracunaj(stavkeRef.current),
         obracunaj_pdv: obracunajPdv,
-        pdv_iznos: pdvIznos,
-        ukupno_sa_pdv: ukupnoSaPdv,
         valuta,
         napomene: napomene.trim()
       };
