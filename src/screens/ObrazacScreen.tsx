@@ -27,7 +27,7 @@ export interface ObrazacProps {
 export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: { uuid: string; korisnik: KorisnikCache | null; onNazad: () => void; onPretplata: () => void }) {
   const ivice = useSafeAreaInsets();
   const [beleska, setBeleska] = useState<LokalniPodsetnik | null>(null);
-  const [panel, setPanel] = useState<'jos' | 'podsetnik' | null>(null);
+  const [panel, setPanel] = useState<'jos' | 'podeli' | 'podsetnik' | null>(null);
   const [rok, setRok] = useState<string | null>(null);
   const ceka = useRef<Partial<LokalniPodsetnik> | null>(null);
   const tajmer = useRef<any>(null);
@@ -71,6 +71,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
   }, [nazad]);
 
   const termin = beleska && tipBeleske(beleska) === 'zakazano';
+  const deljenje = beleska ? akcijeDeljenja(tipBeleske(beleska), async () => { await upisi(); return StorageService.getPodsetnik(uuid); }) : [];
   return (
     <KeyboardAvoidingView behavior="padding" style={[st.ekran, { paddingTop: ivice.top }]}>
       <View style={st.vrh}>
@@ -78,6 +79,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
         <Text style={st.naslov} accessibilityRole="header">{beleska ? (termin ? 'Termin' : 'Posao') : ''}</Text>
         <View style={{ flex: 1 }} />
         <DugmeIkona ikona="zvono" naziv="Podsetnik" aktivno={!!beleska?.meta?.podsetnik} onPress={() => setPanel('podsetnik')} />
+        <DugmeIkona ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
         <DugmeIkona ikona="jos" naziv="Još opcija" onPress={() => setPanel('jos')} />
       </View>
       {!beleska ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
@@ -97,11 +99,12 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
           }}
         />
       )}
+      {panel === 'podeli' && beleska && <PanelAkcija naslov="Podeli ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
       {panel === 'jos' && beleska && (
         <PanelAkcija
           naslov={termin ? 'Termin' : 'Posao'} onZatvori={() => setPanel(null)}
           akcije={[
-            ...akcijeDeljenja(tipBeleske(beleska), async () => { await upisi(); return StorageService.getPodsetnik(uuid); }),
+            ...deljenje,
             { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { await upisi(); await StorageService.azurirajMetu(uuid, { obrisana: new Date().toISOString() }); onNazad(); } }
           ]}
         />

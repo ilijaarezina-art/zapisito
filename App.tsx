@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Obavestenja } from './src/services/obavestenja';
 import { ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
@@ -44,7 +44,10 @@ export default function App() {
       // Aplikacija je ugašena usred diktiranja: vrati nedovršen unos
       if (nacrt?.tekst.trim()) idiNa({ ime: 'snimanje', nacrt });
       setSpremno(true);
+      SyncService.osveziPodesavanja();
     });
+    const a = AppState.addEventListener('change', s => { if (s === 'active') SyncService.osveziPodesavanja(); });
+    return () => a.remove();
   }, []);
 
   const idiNa = useCallback((e: Ekran) => {
@@ -124,12 +127,17 @@ export default function App() {
           key={korisnik?.id ?? 'bez-naloga'}
           korisnik={korisnik}
           aktivan={naVrhu}
-          onSnimi={() => idiNa({ ime: 'snimanje', nacrt: null })}
+          onSnimi={async () => {
+            // Nedovršen unos se nastavlja i kad je korisnik usput otišao da pogleda pretplatu
+            const n = await StorageService.getNacrt();
+            idiNa({ ime: 'snimanje', nacrt: n?.tekst.trim() ? n : null });
+          }}
           onNova={() => idiNa({ ime: 'beleska', uuid: null })}
           onBeleska={naBelesku}
           onNalog={naNalog}
           onPodesavanja={() => idiNa({ ime: 'podesavanja' })}
           onPrijava={naPrijavu}
+          onAdmin={() => idiNa({ ime: 'admin' })}
         />
       </View>
       {!naVrhu && (
@@ -139,6 +147,7 @@ export default function App() {
               nacrt={ekran.nacrt}
               onGotovo={naBelesku}
               onOdustani={() => (ekran.nacrt?.dopunaZa ? naBelesku(ekran.nacrt.dopunaZa, 'beleska') : naPocetnu())}
+              onPretplata={naNalog}
             />
           )}
           {ekran.ime === 'beleska' && (
@@ -152,7 +161,7 @@ export default function App() {
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}
-          {ekran.ime === 'podesavanja' && <PodesavanjaScreen onNazad={naPocetnu} onNalog={naNalog} />}
+          {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} />}
           {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); naPocetnu(); }} onNazad={naPocetnu} />}
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} />}
         </View>

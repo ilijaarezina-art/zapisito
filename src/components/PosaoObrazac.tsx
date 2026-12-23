@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { parsirajTekst } from '../services/parser';
 import { PdfService } from '../services/pdfService';
+import { podesavanja } from '../services/podesavanja';
+import { smeSnimanje, snimanjeZakljucano, trosiProbu } from '../services/pretplata';
 import { citajBroj, novaStavka } from '../services/pregled';
 import { LokalniPodsetnik, StavkaSpecifikacije, StorageService } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
@@ -89,13 +91,17 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
   });
   const dodaj = (nove: Partial<StavkaSpecifikacije>[]) => promeni({ stavke: [...oRef.current.stavke, ...nove.map(s => stavka({ ...s, id: undefined }))] });
 
-  const diktiraj = () => {
-    if (slusa) return VoiceService.zaustavi();
+  const [zakljucano, setZakljucano] = useState(false);
+  const diktiraj = async () => {
+    if (slusa) { await VoiceService.zaustavi(); return; }
+    const ima = await StorageService.imaPretplatu();
+    if (!smeSnimanje('posao', ima, await StorageService.getProbe(), podesavanja().brojProba, beleska.uuid_lokalni)) return setZakljucano(true);
     setSlusa(true);
     setCuje('');
-    return VoiceService.diktiraj({
+    await VoiceService.diktiraj({
       onPromena: s => { if (s.tekucaStavka) setCuje(s.tekucaStavka); },
       onStavka: t => {
+        if (trosiProbu('posao', ima)) StorageService.iskoristiProbu(beleska.uuid_lokalni); // jedan posao troši najviše jednu
         const prepoznate = parsirajTekst(t, 'posao').stavke;
         // Ako cena ili količina nisu prepoznate, izgovoreno se upisuje kako jeste
         dodaj(prepoznate?.length ? prepoznate : [{ opis: t.charAt(0).toUpperCase() + t.slice(1) }]);
@@ -183,6 +189,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
       <Polje naziv="Napomene za klijenta" value={o.napomene} onChangeText={napomene => promeni({ napomene })} multiline />
       <Dugme tekst={praviPdf ? 'Pravi se PDF...' : 'Napravi predračun u PDF-u'} onemoguceno={praviPdf} onPress={pdf} />
       {pretplata === false && <Text style={st.uzPretplatu}>Predračun u PDF-u je deo pretplate.</Text>}
+      {zakljucano && <PanelPretplate {...snimanjeZakljucano(podesavanja().brojProba)} onVise={onPretplata} onZatvori={() => setZakljucano(false)} />}
       {ponuda && (
         <PanelPretplate
           naslov="Predračun u PDF-u je deo pretplate"

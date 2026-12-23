@@ -1,3 +1,5 @@
+import { podesavanja, promeniPodesavanja } from './podesavanja';
+import { NAJVISE_PROBA } from './pretplata';
 import { StorageService } from './storage';
 
 export const DEFAULT_API_URL = 'https://bookmymusic.rs/zapisito/api.php';
@@ -19,9 +21,21 @@ function posalji(akcija: string, token: string, telo: object) {
   });
 }
 
+let osvezeno = 0;
 let uToku: Promise<RezultatSinhronizacije> | null = null;
 
 export const SyncService = {
+  /** Podešavanja koja važe za sve korisnike. Radi i bez naloga; bez interneta ostaje poslednje poznato. */
+  async osveziPodesavanja(odmah = false): Promise<void> {
+    if (!odmah && Date.now() - osvezeno < 5 * 60000) return;
+    osvezeno = Date.now();
+    try {
+      const r = await fetch(`${DEFAULT_API_URL}?action=podesavanja`);
+      const broj = (await r.json())?.podesavanja?.probnih_snimanja;
+      if (r.ok && Number.isInteger(broj) && broj >= 0 && broj <= NAJVISE_PROBA && broj !== podesavanja().brojProba) promeniPodesavanja({ brojProba: broj });
+    } catch (e) { osvezeno = 0; }
+  },
+
   /** Ako sinhronizacija već traje, vraća nju umesto da pokrene drugu. */
   izvrsiSinhronizaciju(): Promise<RezultatSinhronizacije> {
     if (!uToku) uToku = sinhronizuj().finally(() => { uToku = null; });

@@ -38,5 +38,6 @@ test('sabloni', () => {
   const o = osnovaOd({ ...posao, klijent_ime: 'Ana', rok_datum: 'x', stavke: [s('A', { id: '1', kupljeno: true })], meta: { boja: 'zuta', zakacena: true, podsetnik: {} } });
   assert.equal(o.klijent_ime, undefined); assert.equal(o.rok_datum, undefined); assert.deepEqual(o.stavke, [s('A')]);
   assert.deepEqual(Object.keys(o.meta), ['boja', 'oznake', 'kucice']);
-  assert.ok(prazna(b(UGRADJENI[0].napravi(new Date())))); assert.ok(!prazna(b(UGRADJENI.at(-1).napravi(new Date())))); assert.ok(!prazna(b({ sirovi_tekst: 'staro' })));
+  const sab = n => b(UGRADJENI.find(u => u.naziv === n).napravi(new Date()));
+  assert.ok(prazna(sab('Lista'))); assert.ok(!prazna(sab('Zapisnik'))); assert.ok(!prazna(b({ sirovi_tekst: 'staro' })));
 });

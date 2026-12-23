@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import type { Redosled } from './pregled';
+import { POCETNO_PROBA } from './pretplata';
 import type { TipBeleske } from './storage';
 
 /** Podešavanja važe za ovaj uređaj i ne šalju se na server. */
@@ -21,11 +22,14 @@ export interface Podesavanja {
   vece: number;
   /** Kad je ponuda pretplate poslednji put sklonjena, u milisekundama. */
   ponudaSklonjena: number;
+  /** Besplatna snimanja posla i termina. Određuje super admin, stiže sa servera. */
+  brojProba: number;
 }
 
 const POCETNA: Podesavanja = {
   tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', redosled: 'pravljenje',
-  zavrseneNaKraj: true, pauza: 3, tipSnimanja: 'beleska', jutro: 540, vece: 1200, ponudaSklonjena: 0
+  zavrseneNaKraj: true, pauza: 3, tipSnimanja: 'beleska', jutro: 540, vece: 1200, ponudaSklonjena: 0,
+  brojProba: POCETNO_PROBA
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
   tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'],

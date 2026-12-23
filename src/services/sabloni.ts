@@ -5,10 +5,7 @@ export type Osnova = Partial<LokalniPodsetnik>;
 const stavka = (opis: string) => ({ opis, iznos: 0, valuta: 'RSD' as const, kupljeno: false });
 
 export const UGRADJENI: { naziv: string; opis: string; napravi: (sada: Date) => Osnova }[] = [
-  { naziv: 'Lista', opis: 'Stavke sa kućicama za štikliranje', napravi: () => ({ tip_zabelezke: 'beleska', meta: { kucice: true } }) },
-  { naziv: 'Nabavka', opis: 'Artikli i količine', napravi: () => ({ tip_zabelezke: 'nabavka' }) },
-  { naziv: 'Posao', opis: 'Materijal, radovi, cene i PDV', napravi: () => ({ tip_zabelezke: 'posao', obracunaj_pdv: true }) },
-  { naziv: 'Termin', opis: 'Klijent, vreme i adresa', napravi: () => ({ tip_zabelezke: 'zakazano' }) },
+  // Prazna beleška je posebno, a ovaj redosled je i na početnom ekranu
   {
     naziv: 'Zapisnik', opis: 'Prisutni, teme, dogovoreno, zaduženja',
     napravi: d => ({
@@ -16,7 +13,11 @@ export const UGRADJENI: { naziv: string; opis: string; napravi: (sada: Date) => 
       naslov: `Zapisnik, ${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}.`,
       stavke: ['Prisutni: ', 'Teme: ', 'Dogovoreno: ', 'Zaduženja i rokovi: '].map(stavka)
     })
-  }
+  },
+  { naziv: 'Lista', opis: 'Stavke sa kućicama za štikliranje', napravi: () => ({ tip_zabelezke: 'beleska', meta: { kucice: true } }) },
+  { naziv: 'Nabavka', opis: 'Artikli i količine', napravi: () => ({ tip_zabelezke: 'nabavka' }) },
+  { naziv: 'Posao', opis: 'Materijal, radovi, cene i PDV', napravi: () => ({ tip_zabelezke: 'posao', obracunaj_pdv: true }) },
+  { naziv: 'Termin', opis: 'Klijent, vreme i adresa', napravi: () => ({ tip_zabelezke: 'zakazano' }) }
 ];
 
 /** Ono što se prenosi u šablon i iz njega: sadržaj bez klijenta, rokova, podsetnika i kvačica. */

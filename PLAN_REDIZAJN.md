@@ -16,6 +16,7 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 5. [x] Sinhronizacija na više uređaja (spajanje izmena, brisanje, sukobi), politika privatnosti, zatvoreni interni fajlovi (1.0.19)
 6. [x] Podešavanja: svetla i tamna tema, deset pozadina, veličina teksta, prikaz i redosled beleški, pauza i vrsta snimanja, vremena podsetnika (1.0.20)
 7. [x] Jasan pregled besplatnog i pretplate za korisnika i administratora, predstavljanje pretplate u besplatnoj verziji (1.0.21)
+8. [x] Pet besplatnih snimanja posla i termina, zatim uz pretplatu (1.0.22), broj proba menja super admin; „Napravi novo“ i zapisnik na početnom ekranu
 6. [ ] Provera na pravom telefonu; Android build tek na zahtev
 
 ## Podsetnici
@@ -48,3 +49,4 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 - Šta je besplatno, a šta uz pretplatu, piše samo na jednom mestu: `MOGUCNOSTI` u `src/services/pretplata.ts`. Odatle čitaju ekran naloga i administracija.
 - Ponuda na početnom ekranu izlazi tek od 5 beležaka, nikad uz važeću pretplatu, a „Ne sada“ je sklanja na 30 dana. Bez iskačućih prozora.
 - Aplikacija ne pominje kako i gde se plaća. Google Play ima posebna pravila za plaćanje digitalnih usluga, pa to prvo treba odlučiti.
+- Snimanje posla i termina i diktiranje stavki u poslu: broj proba menja super admin (Podešavanja ili Administracija, tabela `podesavanja_aplikacije`, početno 5), pa uz pretplatu. Proba se troši kad se snimak sačuva, jedan posao troši najviše jednu. Broji se na uređaju, pa nova instalacija počinje iznova. Kucanje i sve ranije napravljeno ostaju otključani.

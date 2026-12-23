@@ -1,10 +1,12 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { MOGUCNOSTI, POSLE_ISTEKA } from '../services/pretplata';
+import { mogucnosti, POSLE_ISTEKA } from '../services/pretplata';
+import { usePodesavanja } from '../services/podesavanja';
 import { B, stilovi } from './tema';
 
 /** Uporedni pregled: šta radi besplatno, a šta uz pretplatu. */
 export default function PregledPretplate() {
+  const { brojProba } = usePodesavanja();
   return (
     <View style={{ gap: 12 }}>
       <View style={st.tabela}>
@@ -13,10 +15,10 @@ export default function PregledPretplate() {
           <Text style={[st.polje, st.zaglavlje]}>Besplatno</Text>
           <Text style={[st.polje, st.zaglavlje]}>Pretplata</Text>
         </View>
-        {MOGUCNOSTI.map(m => (
-          <View key={m.naziv} style={[st.red, st.crta]} accessible accessibilityLabel={`${m.naziv}: ${m.besplatno ? 'besplatno i uz pretplatu' : 'samo uz pretplatu'}`}>
+        {mogucnosti(brojProba).map(m => (
+          <View key={m.naziv} style={[st.red, st.crta]} accessible accessibilityLabel={`${m.naziv}: ${m.besplatno === true ? 'besplatno i uz pretplatu' : m.besplatno ? `besplatno ${m.besplatno}, uz pretplatu bez ograničenja` : 'samo uz pretplatu'}`}>
             <Text style={st.naziv}>{m.naziv}</Text>
-            <Text style={[st.polje, m.besplatno ? st.da : st.ne]}>{m.besplatno ? 'Da' : 'Ne'}</Text>
+            <Text style={[st.polje, m.besplatno === true ? st.da : st.ne]}>{m.besplatno === true ? 'Da' : m.besplatno || 'Ne'}</Text>
             <Text style={[st.polje, st.da]}>Da</Text>
           </View>
         ))}

@@ -4,13 +4,15 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import VoiceWaveform from '../components/VoiceWaveform';
 import { parsirajTekst } from '../services/parser';
-import { podesavanja } from '../services/podesavanja';
+import { podesavanja, usePodesavanja } from '../services/podesavanja';
+import { opisProba, ostaloProba, smeSnimanje, snimanjeZakljucano, trosiProbu } from '../services/pretplata';
 import { postaviPodsetnik } from '../services/podsetnici';
 import { prepoznajPodsetnik } from '../services/podsetnikLogika';
 import { Nacrt, StorageService, TipBeleske } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
+import PanelPretplate from '../ui/PanelPretplate';
 import { B, pauzaRecima, potvrdi, SIRINA_TEKSTA, TIPOVI, stilovi } from '../ui/tema';
 
 interface Props {
@@ -18,9 +20,11 @@ interface Props {
   nacrt: Nacrt | null;
   onGotovo: (uuid: string, tip: TipBeleske) => void;
   onOdustani: () => void;
+  /** Pregled onoga što uključuje pretplata. Snimljeni tekst čeka kao nacrt. */
+  onPretplata: () => void;
 }
 
-export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
+export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplata }: Props) {
   const ivice = useSafeAreaInsets();
   const dopunaZa = nacrt?.dopunaZa;
   const vracen = !!nacrt?.tekst.trim();
@@ -31,11 +35,32 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
   const [sekunde, setSekunde] = useState(0);
   const [poruka, setPoruka] = useState(vracen ? 'Vraćen je unos koji niste završili.' : '');
   const [cuva, setCuva] = useState(false);
+  // null dok se ne učita
+  const [prava, setPrava] = useState<{ pretplata: boolean; probe: string[] } | null>(null);
+  const [ponuda, setPonuda] = useState(false);
+  const { brojProba } = usePodesavanja();
   const tekstRef = useRef(tekst);
   const skrol = useRef<ScrollView>(null);
   const gotovoRef = useRef(false);
 
   const postavi = (t: string) => { tekstRef.current = t; setTekst(t); };
+
+  useEffect(() => {
+    Promise.all([StorageService.imaPretplatu(), StorageService.getProbe()]).then(([pretplata, probe]) => {
+      setPrava({ pretplata, probe });
+      // Vraćen unos sme da se završi, a novo snimanje zaključane vrste počinje kao beleška
+      if (!vracen && !dopunaZa && !smeSnimanje(tip, pretplata, probe, podesavanja().brojProba)) {
+        setTip('beleska');
+        setPoruka(`${opisProba(0, podesavanja().brojProba)} Ovo se snima kao beleška.`);
+      }
+    });
+  }, []);
+  const zakljucan = (t: TipBeleske) => !!prava && !(vracen && t === nacrt?.tip) && !smeSnimanje(t, prava.pretplata, prava.probe, brojProba);
+  const naPretplatu = async () => {
+    await VoiceService.zaustavi(); // i poslednje izgovorene reči ulaze u nacrt
+    if (tekstRef.current.trim()) await StorageService.sacuvajNacrt({ tekst: tekstRef.current, tip, dopunaZa });
+    onPretplata();
+  };
 
   const pokreni = async () => {
     const dosad = tekstRef.current.trim();
@@ -102,6 +127,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
       }
       gotovoRef.current = true;
       await StorageService.obrisiNacrt();
+      if (!dopunaZa && trosiProbu(konacniTip, await StorageService.imaPretplatu())) await StorageService.iskoristiProbu(uuid);
       // "Podseti me sutra u 10" odmah postavlja podsetnik, a već postavljen se ne dira
       const podsetnik = prepoznajPodsetnik(t, new Date(), podesavanja());
       if (podsetnik && !(await StorageService.getPodsetnik(uuid))?.meta?.podsetnik) await postaviPodsetnik(uuid, podsetnik);
@@ -147,10 +173,11 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
 
       {!dopunaZa && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.tipovi} contentContainerStyle={st.tipoviRed}>
-          {TIPOVI.map(t => <Cip key={t.tip} tekst={t.naziv} aktivan={tip === t.tip} onPress={() => setTip(t.tip)} />)}
+          {TIPOVI.map(t => <Cip key={t.tip} tekst={zakljucan(t.tip) ? `${t.naziv}, uz pretplatu` : t.naziv} aktivan={tip === t.tip} onPress={() => (zakljucan(t.tip) ? setPonuda(true) : setTip(t.tip))} />)}
         </ScrollView>
       )}
 
+      {!dopunaZa && prava && trosiProbu(tip, prava.pretplata) && <Text style={st.proba}>{opisProba(ostaloProba(prava.probe, brojProba), brojProba)}</Text>}
       {!!poruka && <Text style={st.poruka} accessibilityLiveRegion="polite">{poruka}</Text>}
 
       {ispravka ? (
@@ -200,6 +227,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
           </View>
         </View>
       </View>
+      {ponuda && <PanelPretplate {...snimanjeZakljucano(brojProba)} onVise={naPretplatu} onZatvori={() => setPonuda(false)} />}
     </KeyboardAvoidingView>
   );
 }
@@ -213,6 +241,7 @@ const st = stilovi(() => ({
   vreme: { fontSize: 16, color: B.prigusen, fontVariant: ['tabular-nums'] },
   tipovi: { flexGrow: 0 },
   tipoviRed: { gap: 8, paddingHorizontal: 16, paddingVertical: 8, flexGrow: 1, justifyContent: 'center' },
+  proba: { fontSize: 14, lineHeight: 20, color: B.prigusen, textAlign: 'center', paddingHorizontal: 16, paddingTop: 4 },
   poruka: { fontSize: 15, lineHeight: 21, color: B.tekst, backgroundColor: B.upozorenje, borderRadius: 12, padding: 12, marginHorizontal: 16, marginTop: 8, maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
   sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', padding: 20, paddingTop: 24, gap: 14 },
   uvod: { fontSize: 24, lineHeight: 33, color: B.prigusen },

@@ -8,7 +8,7 @@ import { opisPodsetnika } from '../services/podsetnikLogika';
 import { prazna } from '../services/sabloni';
 import { novaStavka, sveOznake, tekstIzStavki, tipBeleske, uArhivi } from '../services/pregled';
 import { LokalniPodsetnik, MetaBeleske, StavkaSpecifikacije, StorageService } from '../services/storage';
-import { Cip, DugmeIkona } from '../ui/Dugmad';
+import { Cip, DugmeIkona, DugmeSaNazivom } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import { PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
@@ -40,7 +40,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   const [nabavka, setNabavka] = useState(false);
   const [kreirana, setKreirana] = useState('');
   const [oznake, setOznake] = useState<string[]>([]);
-  const [panel, setPanel] = useState<'boja' | 'oznake' | 'jos' | 'podsetnik' | null>(null);
+  const [panel, setPanel] = useState<'boja' | 'oznake' | 'podeli' | 'jos' | 'podsetnik' | null>(null);
   const [prevlaci, setPrevlaci] = useState(false);
   const [zavrseneOtvorene, setZavrseneOtvorene] = useState(true);
   const [fokus, setFokus] = useState<string | null>(null);
@@ -166,6 +166,8 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   const c = boja(meta.boja);
   const podsetnik = opisPodsetnika({ meta } as LokalniPodsetnik);
 
+  const deljenje = akcijeDeljenja(nabavka ? 'nabavka' : 'beleska', async () => { const id = await sacuvaj(); return id ? StorageService.getPodsetnik(id) : null; });
+
   const red = (s: Stavka) => (
     <View style={st.stavka}>
       {kucice && (
@@ -259,9 +261,11 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
 
       <View style={[st.dno, { paddingBottom: 10 + ivice.bottom, borderTopColor: c.linija }]}>
         <View style={st.dnoRed}>
-          <DugmeIkona ikona="boja" naziv="Boja" onPress={() => setPanel('boja')} />
-          <DugmeIkona ikona="oznaka" naziv="Oznake" onPress={() => setPanel('oznake')} />
-          <View style={{ flex: 1 }} />
+          <View style={{ flexDirection: 'row' }}>
+            <DugmeSaNazivom ikona="boja" naziv="Boja" onPress={() => setPanel('boja')} />
+            <DugmeSaNazivom ikona="oznaka" naziv="Oznake" onPress={() => setPanel('oznake')} />
+            <DugmeSaNazivom ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
+          </View>
           <Pressable accessibilityRole="button" onPress={dopuni} style={({ pressed }) => [st.dopuni, pressed && { opacity: 0.8 }]}>
             <Ikona naziv="mikrofon" boja={B.naAkcentu} />
             <Text style={st.dopuniTekst}>Dopuni glasom</Text>
@@ -277,12 +281,13 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
       )}
       {panel === 'boja' && <PanelBoja izabrana={meta.boja} onIzaberi={k => promeniMetu({ boja: k })} onZatvori={() => setPanel(null)} />}
       {panel === 'oznake' && <PanelOznaka sve={oznake} izabrane={meta.oznake || []} onPromena={o => promeniMetu({ oznake: o })} onZatvori={() => setPanel(null)} />}
+      {panel === 'podeli' && <PanelAkcija naslov="Podeli ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
       {panel === 'jos' && (
         <PanelAkcija
           naslov={naslov || 'Beleška'} onZatvori={() => setPanel(null)}
           akcije={[
             ...(nabavka ? [] : [{ naziv: kucice ? 'Sakrij kućice' : 'Prikaži kućice', ikona: 'kvaka' as const, onPress: () => promeniMetu({ kucice: !kucice }) }]),
-            ...akcijeDeljenja(nabavka ? 'nabavka' : 'beleska', async () => { const id = await sacuvaj(); return id ? StorageService.getPodsetnik(id) : null; }),
+            ...deljenje,
             ...(zavrsene.length ? [{ naziv: 'Skini sve kvačice', ikona: 'vrati' as const, onPress: () => promeni({ stavke: stanje.current.stavke.map(s => ({ ...s, kupljeno: false })) }) }] : []),
             { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { await promeniMetu({ obrisana: new Date().toISOString() }); onNazad(); } }
           ]}
@@ -320,7 +325,7 @@ const st = stilovi(() => ({
   oznakaTekst: { fontSize: 14, fontWeight: '600', color: B.prigusen },
   datum: { fontSize: 13, color: B.prigusen, paddingHorizontal: 12, marginTop: 16 },
   dno: { borderTopWidth: 1, paddingTop: 10, paddingHorizontal: 12 },
-  dnoRed: { flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
-  dopuni: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 52, borderRadius: 26, paddingHorizontal: 22, backgroundColor: B.akcenat },
+  dnoRed: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, alignItems: 'center', width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
+  dopuni: { flexGrow: 1, maxWidth: 360, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 52, borderRadius: 26, paddingHorizontal: 22, backgroundColor: B.akcenat },
   dopuniTekst: { fontSize: 16, fontWeight: '700', color: B.naAkcentu }
 }));

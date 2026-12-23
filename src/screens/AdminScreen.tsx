@@ -12,9 +12,11 @@ import {
   Modal,
   Platform
 } from 'react-native';
-import { citajDatum, MOGUCNOSTI, pisiDatum, POSLE_ISTEKA, pretplataVazi, stanjePretplate } from '../services/pretplata';
-import { StorageService } from '../services/storage';
+import { citajDatum, mogucnosti, pisiDatum, POSLE_ISTEKA, pretplataVazi, stanjePretplate } from '../services/pretplata';
+import { podesavanja } from '../services/podesavanja';
+import { KorisnikCache, StorageService } from '../services/storage';
 import { DEFAULT_API_URL } from '../services/sync';
+import BrojProba from '../ui/BrojProba';
 import PregledPretplate from '../ui/PregledPretplate';
 import { B, stilovi } from '../ui/tema';
 
@@ -50,6 +52,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
   const [izabraniDatum, setIzabraniDatum] = useState<Date>(new Date());
   const [saljeZahtev, setSaljeZahtev] = useState(false);
   const [objasnjenje, setObjasnjenje] = useState(false);
+  const [korisnik, setKorisnik] = useState<KorisnikCache | null>(null);
 
   const ucitajKorisnike = async () => {
     try {
@@ -76,6 +79,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
   };
 
   useEffect(() => {
+    StorageService.getKorisnik().then(setKorisnik);
     ucitajKorisnike();
   }, []);
 
@@ -248,6 +252,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                 <Text style={styles.btnObjasnjenjeTekst}>{objasnjenje ? 'Sakrij objašnjenje' : 'Šta korisnik dobija uz pretplatu'}</Text>
               </TouchableOpacity>
               {objasnjenje && <PregledPretplate />}
+              {korisnik && <BrojProba korisnik={korisnik} />}
             </View>
           }
           contentContainerStyle={{ padding: 16, width: '100%', maxWidth: 760, alignSelf: 'center' }}
@@ -291,7 +296,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
 
                 <View style={styles.datumRow}>
                   <Text style={styles.datumLabel}>
-                    {stanje.opis} {stanje.vrsta === 'aktivna' ? 'Čuva nove beleške na serveru i pravi predračune u PDF-u.' : 'Nove beleške ostaju samo na uređaju korisnika.'}
+                    {stanje.opis} {stanje.vrsta === 'aktivna' ? 'Snima sve vrste, čuva nove beleške na serveru i pravi predračune u PDF-u.' : 'Nove beleške ostaju samo na uređaju korisnika.'}
                   </Text>
                 </View>
 
@@ -416,7 +421,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
             </View>
 
             <Text style={styles.objasnjenje}>
-              {prekida ? POSLE_ISTEKA : `Korisnik dobija: ${MOGUCNOSTI.filter(m => !m.besplatno).map(m => m.naziv.charAt(0).toLowerCase() + m.naziv.slice(1)).join(', ')}. Ostalo ima i besplatno. Promenu vidi pri sledećem povezivanju sa serverom.`}
+              {prekida ? POSLE_ISTEKA : `Korisnik dobija: ${mogucnosti(podesavanja().brojProba).filter(m => m.besplatno !== true).map(m => m.naziv.charAt(0).toLowerCase() + m.naziv.slice(1)).join(', ')}. Ostalo ima i besplatno. Promenu vidi pri sledećem povezivanju sa serverom.`}
             </Text>
 
             {/* Dugme za potvrdu */}
@@ -463,7 +468,7 @@ const styles = stilovi(() => ({
     borderWidth: 1.5,
     backgroundColor: B.opasnoSvetli
   },
-  userHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  userHeader: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'flex-start' },
   userName: { fontSize: 17, fontWeight: '700', color: B.tekst },
   userRole: { fontSize: 12, color: B.prigusen, marginTop: 2 },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },

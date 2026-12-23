@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Podesavanja, promeniPodesavanja, usePodesavanja } from '../services/podesavanja';
+import { opisProba, ostaloProba } from '../services/pretplata';
+import { KorisnikCache, StorageService } from '../services/storage';
 import BiracVremena from '../ui/BiracVremena';
+import BrojProba from '../ui/BrojProba';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import { B, jeTamna, POZADINE, SIRINA_TEKSTA, stilovi, TIPOVI } from '../ui/tema';
@@ -11,9 +14,13 @@ const VERZIJA: string = require('../../package.json').version;
 
 const uDatum = (minuta: number) => new Date(new Date().setHours(0, minuta, 0, 0));
 
-export default function PodesavanjaScreen({ onNazad, onNalog }: { onNazad: () => void; onNalog: () => void }) {
+export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { korisnik: KorisnikCache | null; onNazad: () => void; onNalog: () => void }) {
   const ivice = useSafeAreaInsets();
   const p = usePodesavanja();
+  const [probe, setProbe] = useState<string[] | null>(null); // null uz pretplatu
+  useEffect(() => {
+    Promise.all([StorageService.imaPretplatu(), StorageService.getProbe()]).then(([ima, x]) => setProbe(ima ? null : x));
+  }, []);
 
   function izbor<K extends keyof Podesavanja>(kljuc: K, naziv: string, opcije: [Podesavanja[K], string][]) {
     return (
@@ -93,6 +100,7 @@ export default function PodesavanjaScreen({ onNazad, onNalog }: { onNazad: () =>
           <Text style={st.podnaslov} accessibilityRole="header">Snimanje</Text>
           {izbor('pauza', 'Nova stavka počinje posle pauze od', [[2, '2 sekunde'], [3, '3 sekunde'], [5, '5 sekundi']])}
           {izbor('tipSnimanja', 'Snimanje počinje kao', TIPOVI.map(t => [t.tip, t.naziv]))}
+          {probe && <Text style={st.tekst}>{opisProba(ostaloProba(probe, p.brojProba), p.brojProba)}{ostaloProba(probe, p.brojProba) ? '' : ' Dok nemate pretplatu, snimanje počinje kao beleška.'}</Text>}
         </View>
 
         <View style={st.blok}>
@@ -103,6 +111,13 @@ export default function PodesavanjaScreen({ onNazad, onNalog }: { onNazad: () =>
             {vreme('vece', 'Uveče')}
           </View>
         </View>
+
+        {korisnik?.role_id === 1 && (
+          <View style={st.blok}>
+            <Text style={st.podnaslov} accessibilityRole="header">Za sve korisnike (super admin)</Text>
+            <BrojProba korisnik={korisnik} />
+          </View>
+        )}
 
         <View style={st.blok}>
           <Dugme tekst="Nalog i pretplata" vrsta="sporedno" onPress={onNalog} />

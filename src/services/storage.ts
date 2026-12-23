@@ -102,7 +102,8 @@ const STORAGE_KEYS = {
   KORISNIK: 'zapisito_korisnik_v1',
   POSLEDNJI_KORISNIK: 'zapisito_poslednji_korisnik_v1',
   BRISANJA: 'zapisito_brisanja_v1',
-  NACRT: 'zapisito_nacrt_v1'
+  NACRT: 'zapisito_nacrt_v1',
+  PROBE: 'zapisito_probe_v1'
 };
 
 async function citajJson<T>(kljuc: string, podrazumevano: T): Promise<T> {
@@ -358,6 +359,15 @@ export const StorageService = {
   // ---------------- Pretplata ----------------
   async imaPretplatu(): Promise<boolean> {
     return pretplataVazi(await this.getLicenca());
+  },
+
+  /** Poslovi i termini na koje su potrošena besplatna snimanja. */
+  getProbe: () => citajJson<string[]>(STORAGE_KEYS.PROBE, []),
+  async iskoristiProbu(uuid: string): Promise<void> {
+    return redom(async () => {
+      const p = await citajJson<string[]>(STORAGE_KEYS.PROBE, []);
+      if (!p.includes(uuid)) await AsyncStorage.setItem(STORAGE_KEYS.PROBE, JSON.stringify([...p, uuid]));
+    });
   },
 
   // Licenca i Korisnik

@@ -5,7 +5,7 @@ import KarticaBeleske from '../components/KarticaBeleske';
 import { promeniPodesavanja, usePodesavanja } from '../services/podesavanja';
 import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
 import { sledeci } from '../services/podsetnikLogika';
-import { prazna } from '../services/sabloni';
+import { Osnova, prazna, UGRADJENI } from '../services/sabloni';
 import { DANA_U_KORPI, izdvoji, poredjaj, Prikaz, sveOznake, tipBeleske, uArhivi, uKolone, uKorpi, zaTrajnoBrisanje } from '../services/pregled';
 import { LicencaCache, KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
 import { ponudaPretplate } from '../services/pretplata';
@@ -28,6 +28,7 @@ interface Props {
   onNalog: () => void;
   onPodesavanja: () => void;
   onPrijava: () => void;
+  onAdmin: () => void;
 }
 
 const NASLOVI: Record<Prikaz, string> = { beleske: 'Beleške', arhiva: 'Arhiva', korpa: 'Korpa' };
@@ -130,6 +131,7 @@ export default function PocetnaScreen(p: Props) {
 
   const izabrana = panel?.uuid ? sve.find(b => b.uuid_lokalni === panel.uuid) : undefined;
   const zatvoriPanel = () => setPanel(null);
+  const izSablona = async (o: Osnova) => { const b = await StorageService.napraviOd(o); p.onBeleska(b.uuid_lokalni, tipBeleske(b)); };
 
   const izmeni = async (b: LokalniPodsetnik, m: Parameters<typeof StorageService.azurirajMetu>[1]) => {
     await StorageService.azurirajMetu(b.uuid_lokalni, m);
@@ -224,6 +226,20 @@ export default function PocetnaScreen(p: Props) {
           </View>
         )}
 
+        {prikaz === 'beleske' && !pretraga && (
+          <View style={st.novo}>
+            <Text style={st.odeljak} accessibilityRole="header">Napravi novo</Text>
+            <View style={st.novoMreza}>
+              {[{ naziv: 'Beleška', onPress: p.onNova }, ...UGRADJENI.map(u => ({ naziv: u.naziv, onPress: () => izSablona(u.napravi(new Date())) }))].map(x => (
+                <Pressable key={x.naziv} accessibilityRole="button" accessibilityLabel={`Napravi: ${x.naziv}`} onPress={x.onPress} style={({ pressed }) => [st.novoPolje, pressed && { opacity: 0.6 }]}>
+                  <Text style={st.novoTekst} numberOfLines={1}>{x.naziv}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {sabloni.length > 0 && <Dugme tekst={`Moji šabloni: ${sabloni.length}`} vrsta="sporedno" onPress={() => setPanel({ vrsta: 'nova' })} style={{ marginTop: 8 }} />}
+          </View>
+        )}
+
         {prikaz !== 'korpa' && (tipovi.length > 0 || oznake.length > 0 || prikaziPodsetnike) && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.cipovi} contentContainerStyle={st.cipoviRed} keyboardShouldPersistTaps="handled">
             <Cip tekst="Sve" aktivan={!tip && !oznaka && !samoPodsetnici} onPress={sveBeleske} />
@@ -285,6 +301,7 @@ export default function PocetnaScreen(p: Props) {
         <View style={[st.dno, { bottom: 20 + ivice.bottom }]} pointerEvents="box-none">
           <Pressable accessibilityRole="button" accessibilityLabel="Nova beleška ili šablon" onPress={() => setPanel({ vrsta: 'nova' })} style={({ pressed }) => [st.kucaj, pressed && { opacity: 0.7 }]}>
             <Ikona naziv="olovka" boja={B.akcenat} />
+            <Text style={st.kucajTekst}>Novo</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Snimi belešku" onPress={p.onSnimi} style={({ pressed }) => [st.snimi, pressed && { opacity: 0.85 }]}>
             <Ikona naziv="mikrofon" boja={B.naAkcentu} velicina={26} />
@@ -301,14 +318,15 @@ export default function PocetnaScreen(p: Props) {
             { naziv: 'Arhiva', ikona: 'arhiva', onPress: () => idiNa('arhiva') },
             { naziv: 'Korpa', ikona: 'korpa', onPress: () => idiNa('korpa') },
             { naziv: 'Nalog i pretplata', ikona: 'nalog', onPress: p.onNalog },
-            { naziv: 'Podešavanja', ikona: 'podesavanja', onPress: p.onPodesavanja }
+            { naziv: 'Podešavanja', ikona: 'podesavanja', onPress: p.onPodesavanja },
+            ...(p.korisnik?.role_id === 1 ? [{ naziv: 'Administracija', ikona: 'nalog' as const, onPress: p.onAdmin }] : [])
           ]}
         />
       )}
       {panel?.vrsta === 'nova' && (
         <PanelSablona
           moji={sabloni} onZatvori={zatvoriPanel} onPrazna={p.onNova}
-          onIzaberi={async o => { const b = await StorageService.napraviOd(o); p.onBeleska(b.uuid_lokalni, tipBeleske(b)); }}
+          onIzaberi={izSablona}
           onObrisi={s => obrisiZauvek([s], 'Obrisati šablon?')}
         />
       )}
@@ -351,12 +369,17 @@ const st = stilovi(() => ({
   prazno: { paddingTop: 72, paddingHorizontal: 20, maxWidth: 420, alignSelf: 'center', gap: 8 },
   praznoNaslov: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: B.tekst },
   obavestenje: { backgroundColor: B.upozorenje, borderRadius: 14, padding: 14, gap: 10, marginTop: 4 },
+  novo: { width: '100%', maxWidth: 720, alignSelf: 'center', marginBottom: 6 },
+  novoMreza: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  novoPolje: { flexGrow: 1, flexBasis: '30%', minHeight: 48, paddingHorizontal: 6, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: B.akcenatSvetli },
+  novoTekst: { fontSize: 15, fontWeight: '700', color: B.akcenat },
   ponuda: { backgroundColor: B.akcenatSvetli, borderRadius: 14, padding: 14, gap: 8, marginTop: 4, marginBottom: 10, width: '100%', maxWidth: 720, alignSelf: 'center' },
   ponudaNaslov: { fontSize: 17, lineHeight: 23, fontWeight: '700', color: B.tekst },
   ponudaDugmad: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
   obavestenjeTekst: { fontSize: 15, lineHeight: 21, color: B.tekst },
   dno: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12 },
-  kucaj: { width: 56, height: 56, borderRadius: 28, backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija, alignItems: 'center', justifyContent: 'center', ...senka },
+  kucajTekst: { color: B.akcenat, fontSize: 17, fontWeight: '700' },
+  kucaj: { height: 56, borderRadius: 28, paddingHorizontal: 20, flexDirection: 'row', gap: 8, backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija, alignItems: 'center', justifyContent: 'center', ...senka },
   snimi: { height: 64, borderRadius: 32, paddingHorizontal: 30, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: B.akcenat, ...senka },
   snimiTekst: { color: B.naAkcentu, fontSize: 18, fontWeight: '700' },
   ponisti: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', backgroundColor: B.traka, borderRadius: 12, paddingLeft: 16 },

@@ -155,7 +155,43 @@ function zahtevajAdmina($pdo): array {
     return $k;
 }
 
+const POCETNO_PROBA = 5;
+const NAJVISE_PROBA = 100;
+
+/** Podešavanja koja važe za sve korisnike. Dok ih administrator ne promeni, tabela ne mora ni da postoji. */
+function podesavanjaAplikacije($pdo): array {
+    $proba = POCETNO_PROBA;
+    try {
+        $v = $pdo->query("SELECT vrednost FROM podesavanja_aplikacije WHERE kljuc = 'probnih_snimanja'")->fetchColumn();
+        if ($v !== false && ctype_digit((string)$v)) $proba = min(NAJVISE_PROBA, (int)$v);
+    } catch (\Exception $e) {
+        // Tabela se pravi pri prvoj izmeni
+    }
+    return ["probnih_snimanja" => $proba];
+}
+
 switch ($action) {
+    // ----------------------------------------------------
+    // PODEŠAVANJA ZA SVE: čita ih i aplikacija bez naloga
+    // ----------------------------------------------------
+    case 'podesavanja':
+        echo json_encode(["status" => "success", "podesavanja" => podesavanjaAplikacije($pdo)]);
+        break;
+
+    case 'admin_podesavanja':
+        zahtevajAdmina($pdo);
+        $proba = $input['probnih_snimanja'] ?? null;
+        if (!is_int($proba) || $proba < 0 || $proba > NAJVISE_PROBA) {
+            odgovoriGreskom(400, 'Broj proba mora da bude između 0 i ' . NAJVISE_PROBA . '.');
+        }
+        $pdo->exec("CREATE TABLE IF NOT EXISTS podesavanja_aplikacije (
+            kljuc VARCHAR(64) NOT NULL PRIMARY KEY,
+            vrednost VARCHAR(255) NOT NULL
+        )");
+        $pdo->prepare("REPLACE INTO podesavanja_aplikacije (kljuc, vrednost) VALUES ('probnih_snimanja', ?)")->execute([(string)$proba]);
+        echo json_encode(["status" => "success", "podesavanja" => podesavanjaAplikacije($pdo)]);
+        break;
+
     // ----------------------------------------------------
     // INICIJALIZACIJA BAZA I TABELA NA LIVE SERVERU
     // Poziva se jednom: https://vaš-domen.com/api.php?action=init_db

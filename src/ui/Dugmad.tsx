@@ -21,6 +21,16 @@ export function DugmeIkona({ ikona, naziv, onPress, boja = B.tekst, aktivno, sty
   );
 }
 
+/** Ikona sa nazivom ispod, za radnje koje moraju odmah da se razumeju. */
+export function DugmeSaNazivom({ ikona, naziv, onPress }: { ikona: NazivIkone; naziv: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={naziv} style={({ pressed }) => [st.saNazivom, pressed && st.pritisnuto]}>
+      <Ikona naziv={ikona} />
+      <Text style={st.nazivIspod} numberOfLines={1}>{naziv}</Text>
+    </Pressable>
+  );
+}
+
 export function Dugme({ tekst, onPress, vrsta = 'glavno', onemoguceno, style }: {
   tekst: string; onPress: () => void; vrsta?: 'glavno' | 'sporedno' | 'opasno'; onemoguceno?: boolean; style?: ViewStyle;
 }) {
@@ -53,6 +63,8 @@ export function Cip({ tekst, aktivan, onPress }: { tekst: string; aktivan?: bool
 const st = stilovi(() => ({
   ikona: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   ikonaAktivna: { backgroundColor: B.akcenatSvetli },
+  saNazivom: { minWidth: 52, minHeight: 48, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  nazivIspod: { fontSize: 12, fontWeight: '600', color: B.tekst },
   pritisnuto: { opacity: 0.55 },
   dugme: { minHeight: 48, borderRadius: 12, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center' },
   glavno: { backgroundColor: B.akcenat },

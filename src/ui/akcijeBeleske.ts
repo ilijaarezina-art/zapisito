@@ -25,7 +25,7 @@ export function akcijeDeljenja(tip: TipBeleske, daj: () => Promise<LokalniPodset
       naziv: 'Sačuvaj kao šablon', ikona: 'sablon', onPress: uz(async b => {
         const o = osnovaOd(b);
         await StorageService.napraviOd({ ...o, naslov: b.naslov || b.stavke?.find(s => s.opis.trim())?.opis || 'Šablon', meta: { ...o.meta, sablon: true } });
-        Alert.alert('Šablon je sačuvan', 'Naći ćete ga na početnom ekranu, na dugmetu sa olovkom.');
+        Alert.alert('Šablon je sačuvan', 'Naći ćete ga na početnom ekranu, pod „Novo“.');
       })
     }
   ];
