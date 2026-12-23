@@ -28,5 +28,9 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 - Trajno obrisane ostavljaju samo oznaku u tabeli `obrisane`. Beleška menjana na drugom uređaju se ne briše.
 - Otvorena beleška se ne menja ispod prstiju; na red dolazi kad se zatvori.
 
+## Android i Google Play
+- R8 (skraćivanje i maskiranje koda) je uključen preko `expo-build-properties`, zbog zahteva Play Console-a „Optimizacija DEX koda“ (rok februar 2027). Skraćivanje resursa je namerno isključeno, kao i u taksi aplikaciji.
+- Nova nativna biblioteka: proveriti da li joj treba `-keep` pravilo u `app.json`, pa isprobati release paket na telefonu.
+
 ## Testovi
 `npm test` pokriva diktat, čuvanje, pravila sinhronizacije i parser.

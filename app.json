@@ -22,7 +22,12 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
-      }
+      },
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -46,7 +51,17 @@
           "color": "#047857"
         }
       ],
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": false,
+            "extraProguardRules": "# ZapisiTo R8 pravila. expo-modules-core, expo-notifications, svg i react-native donose svoja.\n# Citljivi izvestaji o padu u Play Console-u (mapiranje ide u .aab)\n-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod\n-renamesourcefileattribute SourceFile\n# Klasa se trazi po imenu iz AndroidManifest-a (org.unimodules.core.AppLoader#react), R8 to ne vidi\n-keep class * implements expo.modules.apploader.HeadlessAppLoader { <init>(); }\n-keep class expo.modules.adapters.react.apploader.** { *; }\n# Beleske: C++ deo SQLite modula trazi klase i polja po imenu\n-keep class expo.modules.sqlite.** { *; }\n-keep class com.reactnativecommunity.asyncstorage.** { *; }\n# Govor i biranje datuma koriste refleksiju\n-keep class expo.modules.speechrecognition.** { *; }\n-keep class com.reactcommunity.rndatetimepicker.** { *; }"
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
