@@ -4,6 +4,8 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import VoiceWaveform from '../components/VoiceWaveform';
 import { parsirajTekst } from '../services/parser';
+import { postaviPodsetnik } from '../services/podsetnici';
+import { prepoznajPodsetnik } from '../services/podsetnikLogika';
 import { Nacrt, StorageService, TipBeleske } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
@@ -99,6 +101,9 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
       }
       gotovoRef.current = true;
       await StorageService.obrisiNacrt();
+      // "Podseti me sutra u 10" odmah postavlja podsetnik, a već postavljen se ne dira
+      const podsetnik = prepoznajPodsetnik(t);
+      if (podsetnik && !(await StorageService.getPodsetnik(uuid))?.meta?.podsetnik) await postaviPodsetnik(uuid, podsetnik);
       onGotovo(uuid, konacniTip);
     } catch (e: any) {
       setPoruka('Nije sačuvano: ' + (e?.message || 'nepoznata greška') + '. Tekst je i dalje ovde.');

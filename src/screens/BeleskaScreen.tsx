@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrevlacivaLista from '../components/PrevlacivaLista';
-import { posaljiPoruku } from '../services/deljenje';
+import { postaviPodsetnik } from '../services/podsetnici';
+import { opisPodsetnika } from '../services/podsetnikLogika';
+import { prazna } from '../services/sabloni';
 import { novaStavka, sveOznake, tekstIzStavki, tipBeleske, uArhivi } from '../services/pregled';
 import { LokalniPodsetnik, MetaBeleske, StavkaSpecifikacije, StorageService } from '../services/storage';
 import { Cip, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import { PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
+import PanelPodsetnik from '../ui/PanelPodsetnik';
+import { akcijeDeljenja } from '../ui/akcijeBeleske';
 import { B, boja, SIRINA_TEKSTA } from '../ui/tema';
 
 interface Props {
@@ -35,7 +39,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   const [nabavka, setNabavka] = useState(false);
   const [kreirana, setKreirana] = useState('');
   const [oznake, setOznake] = useState<string[]>([]);
-  const [panel, setPanel] = useState<'boja' | 'oznake' | 'jos' | null>(null);
+  const [panel, setPanel] = useState<'boja' | 'oznake' | 'jos' | 'podsetnik' | null>(null);
   const [prevlaci, setPrevlaci] = useState(false);
   const [zavrseneOtvorene, setZavrseneOtvorene] = useState(true);
   const [fokus, setFokus] = useState<string | null>(null);
@@ -100,8 +104,8 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   const nazad = useCallback(async () => {
     const id = await sacuvaj();
     // Beleška iz koje je sve obrisano ne ostaje kao prazna kartica
-    const { naslov: n, stavke: s } = stanje.current;
-    if (id && !n.trim() && !s.some(x => x.opis.trim())) await StorageService.obrisiPodsetnik(id);
+    const b = id ? await StorageService.getPodsetnik(id) : null;
+    if (b && prazna(b)) await StorageService.obrisiPodsetnik(b.uuid_lokalni);
     onNazad();
   }, [sacuvaj, onNazad]);
   useEffect(() => {
@@ -115,12 +119,15 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
     return () => clearTimeout(t);
   }, [fokus, stavke]);
 
+  /** Upisuje belešku i vraća njenu oznaku, i kad je beleška još prazna. */
+  const osiguraj = async (): Promise<string> => {
+    izmenjeno.current = true;
+    return (await sacuvaj()) || (uuidRef.current = (await StorageService.napraviBelesku('')).uuid_lokalni);
+  };
   const promeniMetu = async (m: Partial<MetaBeleske>) => {
     setMeta(x => ({ ...x, ...m }));
     if (m.arhivirana !== undefined) setArhivirana(m.arhivirana);
-    izmenjeno.current = true;
-    let id = await sacuvaj();
-    if (!id) id = uuidRef.current = (await StorageService.napraviBelesku('')).uuid_lokalni;
+    const id = await osiguraj();
     await StorageService.azurirajMetu(id, m);
   };
 
@@ -148,17 +155,13 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
     promeni({ stavke: [...stanje.current.stavke, nova] });
     setFokus(nova.id);
   };
-  const dopuni = async () => {
-    izmenjeno.current = true;
-    const id = (await sacuvaj()) || (await StorageService.napraviBelesku('')).uuid_lokalni;
-    uuidRef.current = id;
-    onDopuni(id);
-  };
+  const dopuni = async () => onDopuni(await osiguraj());
 
   const kucice = nabavka || !!meta.kucice;
   const otvorene = kucice ? stavke.filter(s => !s.kupljeno) : stavke;
   const zavrsene = kucice ? stavke.filter(s => s.kupljeno) : [];
   const c = boja(meta.boja);
+  const podsetnik = opisPodsetnika({ meta } as LokalniPodsetnik);
 
   const red = (s: Stavka) => (
     <View style={st.stavka}>
@@ -193,6 +196,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
       <View style={st.vrh}>
         <DugmeIkona ikona="nazad" naziv="Nazad" onPress={nazad} />
         <View style={{ flex: 1 }} />
+        <DugmeIkona ikona="zvono" naziv="Podsetnik" aktivno={!!meta.podsetnik} onPress={() => setPanel('podsetnik')} />
         <DugmeIkona ikona="zakaci" naziv={meta.zakacena ? 'Otkači sa vrha' : 'Zakači na vrh'} aktivno={!!meta.zakacena} onPress={() => promeniMetu({ zakacena: !meta.zakacena })} />
         <DugmeIkona ikona="arhiva" naziv={arhivirana ? 'Vrati iz arhive' : 'Arhiviraj'} aktivno={arhivirana} onPress={async () => { await promeniMetu({ arhivirana: !arhivirana }); if (!arhivirana) onNazad(); }} />
         <DugmeIkona ikona="jos" naziv="Još opcija" onPress={() => setPanel('jos')} />
@@ -231,6 +235,12 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
             </View>
           )}
 
+          {!!podsetnik && (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Podsetnik: ${podsetnik.tekst}`} hitSlop={8} onPress={() => setPanel('podsetnik')} style={[st.oznaka, st.podsetnik]}>
+              <Ikona naziv="zvono" velicina={16} boja={B.prigusen} />
+              <Text style={[st.oznakaTekst, podsetnik.prosao && { textDecorationLine: 'line-through' }]}>{podsetnik.tekst}</Text>
+            </Pressable>
+          )}
           {!!meta.oznake?.length && (
             <View style={st.oznake}>
               {meta.oznake.map(o => (
@@ -256,15 +266,20 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
         </View>
       </View>
 
+      {panel === 'podsetnik' && (
+        <PanelPodsetnik
+          podsetnik={meta.podsetnik} onZatvori={() => setPanel(null)}
+          onSacuvaj={async p => { setMeta(x => ({ ...x, podsetnik: p })); await postaviPodsetnik(await osiguraj(), p); }}
+        />
+      )}
       {panel === 'boja' && <PanelBoja izabrana={meta.boja} onIzaberi={k => promeniMetu({ boja: k })} onZatvori={() => setPanel(null)} />}
       {panel === 'oznake' && <PanelOznaka sve={oznake} izabrane={meta.oznake || []} onPromena={o => promeniMetu({ oznake: o })} onZatvori={() => setPanel(null)} />}
       {panel === 'jos' && (
         <PanelAkcija
           naslov={naslov || 'Beleška'} onZatvori={() => setPanel(null)}
           akcije={[
-            nabavka
-              ? { naziv: 'Pošalji poruku', ikona: 'poruka', onPress: async () => { const id = await sacuvaj(); const b = id && (await StorageService.getPodsetnik(id)); if (b) posaljiPoruku(b); } }
-              : { naziv: kucice ? 'Sakrij kućice' : 'Prikaži kućice', ikona: 'kvaka', onPress: () => promeniMetu({ kucice: !kucice }) },
+            ...(nabavka ? [] : [{ naziv: kucice ? 'Sakrij kućice' : 'Prikaži kućice', ikona: 'kvaka' as const, onPress: () => promeniMetu({ kucice: !kucice }) }]),
+            ...akcijeDeljenja(nabavka ? 'nabavka' : 'beleska', async () => { const id = await sacuvaj(); return id ? StorageService.getPodsetnik(id) : null; }),
             ...(zavrsene.length ? [{ naziv: 'Skini sve kvačice', ikona: 'vrati' as const, onPress: () => promeni({ stavke: stanje.current.stavke.map(s => ({ ...s, kupljeno: false })) }) }] : []),
             { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { await promeniMetu({ obrisana: new Date().toISOString() }); onNazad(); } }
           ]}
@@ -298,6 +313,7 @@ const st = StyleSheet.create({
   link: { fontSize: 15, fontWeight: '600', color: B.akcenat },
   oznake: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, marginTop: 20 },
   oznaka: { backgroundColor: 'rgba(20,33,28,0.07)', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
+  podsetnik: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', marginLeft: 12, marginTop: 20, minHeight: 36 },
   oznakaTekst: { fontSize: 14, fontWeight: '600', color: B.prigusen },
   datum: { fontSize: 13, color: B.prigusen, paddingHorizontal: 12, marginTop: 16 },
   dno: { borderTopWidth: 1, paddingTop: 10, paddingHorizontal: 12 },

@@ -1,42 +1,44 @@
 import React, { useState } from 'react';
 import { Linking, Platform, StyleSheet, View } from 'react-native';
 import { posaljiPoruku } from '../services/deljenje';
-import { citajTermin, datumZaUnos, vremeZaUnos } from '../services/pregled';
+import { opisPodsetnika } from '../services/podsetnikLogika';
 import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
+import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme } from '../ui/Dugmad';
 
 const DANI = ['Danas', 'Sutra', 'Prekosutra'];
 
-export default function TerminObrazac({ beleska, onIzmena }: ObrazacProps) {
-  const rok = beleska.rok_datum ? new Date(beleska.rok_datum) : null;
+export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: ObrazacProps) {
   const [p, setP] = useState({
     klijent_ime: beleska.klijent_ime || '',
     klijent_telefon: beleska.klijent_telefon || '',
     lokacija: beleska.lokacija || '',
     opis_zadatka: beleska.opis_zadatka || '',
-    datum: rok ? datumZaUnos(rok) : '',
-    vreme: rok ? vremeZaUnos(rok) : ''
+    rok_datum: beleska.rok_datum || null
   });
-
-  const termin = p.datum.trim() ? citajTermin(p.datum, p.vreme) : null;
-  const neispravan = !!p.datum.trim() && !termin;
+  const termin = p.rok_datum ? new Date(p.rok_datum) : null;
 
   const promeni = (deo: Partial<typeof p>) => {
     const n = { ...p, ...deo };
     setP(n);
-    const novi = n.datum.trim() ? citajTermin(n.datum, n.vreme) : null;
     onIzmena({
       klijent_ime: n.klijent_ime.trim(),
       klijent_telefon: n.klijent_telefon.trim() || null,
       lokacija: n.lokacija.trim(),
       opis_zadatka: n.opis_zadatka.trim(),
-      ...(deo.klijent_ime === undefined ? {} : { naslov: n.klijent_ime.trim() ? `Termin: ${n.klijent_ime.trim()}` : 'Zakazan termin' }),
-      // Dok je datum napola otkucan, ostaje prethodni
-      ...(n.datum.trim() && !novi ? {} : { rok_datum: novi ? novi.toISOString() : null })
+      rok_datum: n.rok_datum,
+      ...(deo.klijent_ime === undefined ? {} : { naslov: n.klijent_ime.trim() ? `Termin: ${n.klijent_ime.trim()}` : 'Zakazan termin' })
     });
   };
+  const naTermin = (d: Date | null) => promeni({ rok_datum: d ? d.toISOString() : null });
+  const zaDana = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    d.setHours(termin?.getHours() ?? 9, termin?.getMinutes() ?? 0, 0, 0);
+    return d;
+  };
+  const podsetnik = opisPodsetnika({ ...beleska, rok_datum: p.rok_datum });
 
-  const zaDana = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return datumZaUnos(d); };
   const mapa = () => {
     const q = encodeURIComponent(p.lokacija);
     Linking.openURL(Platform.OS === 'android' ? `geo:0,0?q=${q}` : `https://www.openstreetmap.org/search?query=${q}`).catch(() => {});
@@ -47,13 +49,14 @@ export default function TerminObrazac({ beleska, onIzmena }: ObrazacProps) {
       <Polje naziv="Ime i prezime" value={p.klijent_ime} onChangeText={klijent_ime => promeni({ klijent_ime })} />
       <View style={st.grupa}>
         <View style={st.red}>
-          <Polje naziv="Datum" style={{ flex: 3 }} value={p.datum} onChangeText={datum => promeni({ datum })} placeholder="25.10.2026." greska={neispravan ? 'Upišite kao 25.10.2026. i 10:30' : undefined} />
-          <Polje naziv="Vreme" style={{ flex: 2 }} value={p.vreme} onChangeText={vreme => promeni({ vreme })} placeholder="10:30" />
+          <BiracVremena naziv="Datum" vrsta="date" style={{ flex: 3, minWidth: 0 }} vrednost={termin} onPromena={naTermin} />
+          <BiracVremena naziv="Vreme" vrsta="time" style={{ flex: 2, minWidth: 0 }} vrednost={termin} onPromena={naTermin} />
         </View>
         <View style={st.cipovi}>
-          {DANI.map((d, i) => <Cip key={d} tekst={d} aktivan={!!termin && datumZaUnos(termin) === zaDana(i)} onPress={() => promeni({ datum: zaDana(i) })} />)}
+          {DANI.map((d, i) => <Cip key={d} tekst={d} aktivan={termin?.toDateString() === zaDana(i).toDateString()} onPress={() => naTermin(zaDana(i))} />)}
         </View>
       </View>
+      {!!termin && <Dugme tekst={podsetnik ? `Podsetnik: ${podsetnik.tekst}` : 'Dodaj podsetnik'} vrsta="sporedno" onPress={onPodsetnik} />}
       <View style={st.grupa}>
         <Polje naziv="Telefon" value={p.klijent_telefon} onChangeText={klijent_telefon => promeni({ klijent_telefon })} keyboardType="phone-pad" placeholder="064 123 4567" />
         {!!p.klijent_telefon.trim() && <Dugme tekst="Pozovi" vrsta="sporedno" onPress={() => { Linking.openURL(`tel:${p.klijent_telefon.replace(/[^\d+]/g, '')}`).catch(() => {}); }} />}
@@ -63,7 +66,7 @@ export default function TerminObrazac({ beleska, onIzmena }: ObrazacProps) {
         {!!p.lokacija.trim() && <Dugme tekst="Prikaži na mapi" vrsta="sporedno" onPress={mapa} />}
       </View>
       <Polje naziv="Opis" value={p.opis_zadatka} onChangeText={opis_zadatka => promeni({ opis_zadatka })} multiline />
-      <Dugme tekst="Pošalji potvrdu porukom" onPress={() => posaljiPoruku({ ...beleska, ...p, rok_datum: termin?.toISOString() || null })} />
+      <Dugme tekst="Pošalji potvrdu porukom" onPress={() => posaljiPoruku({ ...beleska, ...p })} />
     </View>
   );
 }

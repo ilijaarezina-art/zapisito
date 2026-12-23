@@ -25,7 +25,7 @@ export const BOJE: { kljuc: string; naziv: string; podloga: string; linija: stri
 export const boja = (kljuc?: string) => BOJE.find(b => b.kljuc === kljuc) || BOJE[0];
 
 export const TIPOVI: { tip: TipBeleske; naziv: string; opis: string }[] = [
-  { tip: 'beleska', naziv: 'Beleška', opis: 'Pričajte slobodno. Pauza od 3 sekunde započinje novu stavku.' },
+  { tip: 'beleska', naziv: 'Beleška', opis: 'Pričajte slobodno. Pauza od 3 sekunde započinje novu stavku. Recite i: podseti me sutra u 10.' },
   { tip: 'nabavka', naziv: 'Nabavka', opis: 'Na primer: 2 hleba, mleko 1 litar, kafa 200 grama' },
   { tip: 'posao', naziv: 'Posao', opis: 'Na primer: lepak 1200 kg po 95 dinara' },
   { tip: 'zakazano', naziv: 'Termin', opis: 'Na primer: Jovan Petrović, 064 123 4567, sutra u 10, krečenje' }

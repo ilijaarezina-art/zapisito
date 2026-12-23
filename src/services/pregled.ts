@@ -23,12 +23,14 @@ function sadrzi(b: LokalniPodsetnik, upit: string): boolean {
   return uprosti(upit).split(/\s+/).filter(Boolean).every(rec => sve.includes(rec));
 }
 
-export interface Filter { prikaz: Prikaz; pretraga?: string; tip?: TipBeleske | null; oznaka?: string | null; }
+export interface Filter { prikaz: Prikaz; pretraga?: string; tip?: TipBeleske | null; oznaka?: string | null; podsetnik?: boolean; }
 
 export function izdvoji(sve: LokalniPodsetnik[], f: Filter): { zakacene: LokalniPodsetnik[]; ostale: LokalniPodsetnik[] } {
   const vidljive = sve.filter(b => {
     const mesto: Prikaz = uKorpi(b) ? 'korpa' : uArhivi(b) ? 'arhiva' : 'beleske';
     return mesto === f.prikaz
+      && !b.meta?.sablon
+      && (!f.podsetnik || !!b.meta?.podsetnik)
       && (!f.tip || tipBeleske(b) === f.tip)
       && (!f.oznaka || !!b.meta?.oznake?.includes(f.oznaka))
       && (!f.pretraga?.trim() || sadrzi(b, f.pretraga));
@@ -39,7 +41,7 @@ export function izdvoji(sve: LokalniPodsetnik[], f: Filter): { zakacene: Lokalni
 
 export function sveOznake(sve: LokalniPodsetnik[]): string[] {
   const skup = new Set<string>();
-  sve.filter(b => !uKorpi(b)).forEach(b => b.meta?.oznake?.forEach(o => skup.add(o)));
+  sve.filter(b => !uKorpi(b) && !b.meta?.sablon).forEach(b => b.meta?.oznake?.forEach(o => skup.add(o)));
   return [...skup].sort((a, b) => a.localeCompare(b, 'sr-Latn'));
 }
 
@@ -60,7 +62,7 @@ export function visinaKartice(b: LokalniPodsetnik, slovaURedu = 22): number {
   const stavke = (b.stavke || []).slice(0, NAJVISE_STAVKI_NA_KARTICI);
   return 2 + redova(b.naslov) * 1.3
     + (stavke.length ? stavke.reduce((z, s) => z + redova(s.opis), 0) : redova(b.opis_zadatka))
-    + (b.meta?.oznake?.length ? 1.5 : 0);
+    + (b.meta?.oznake?.length ? 1.5 : 0) + (b.meta?.podsetnik ? 1.5 : 0);
 }
 
 export function uKolone(beleske: LokalniPodsetnik[], broj: number): LokalniPodsetnik[][] {
@@ -90,20 +92,6 @@ export function premesti<T>(lista: T[], sa: number, na: number): T[] {
   const [x] = nova.splice(sa, 1);
   nova.splice(na, 0, x);
   return nova;
-}
-
-const dve = (n: number) => String(n).padStart(2, '0');
-export const datumZaUnos = (d: Date) => `${dve(d.getDate())}.${dve(d.getMonth() + 1)}.${d.getFullYear()}.`;
-export const vremeZaUnos = (d: Date) => `${dve(d.getHours())}:${dve(d.getMinutes())}`;
-
-/** Čita ručno unet termin ("25.10.2026." i "10" ili "10:30"). Vraća null ako takav dan ili sat ne postoji. */
-export function citajTermin(datum: string, vreme: string): Date | null {
-  const d = datum.trim().match(/^(\d{1,2})[.\/\- ]+(\d{1,2})[.\/\- ]+(\d{4})\.?$/);
-  const v = (vreme.trim() || '09:00').match(/^(\d{1,2})(?:[:.](\d{2}))?h?$/);
-  if (!d || !v) return null;
-  const [dan, mesec, godina, sat, minut] = [+d[1], +d[2], +d[3], +v[1], +(v[2] || 0)];
-  const r = new Date(godina, mesec - 1, dan, sat, minut);
-  return r.getMonth() === mesec - 1 && r.getDate() === dan && sat < 24 && minut < 60 ? r : null;
 }
 
 /** Broj kako ga ljudi kucaju: "2,5" ili "1.200" nije isto. Tačka iza koje idu tri cifre odvaja hiljade. */

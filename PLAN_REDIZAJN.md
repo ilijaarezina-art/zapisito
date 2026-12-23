@@ -12,8 +12,13 @@ Glasovna beležnica: jedno dugme, govor se slaže po stavkama i čuva na telefon
 1. [x] Zaštita servera
 2. [x] Pouzdan govor, SQLite baza, nova pretplata (1.0.16)
 3. [x] Novi početni ekran (kartice, pretraga, oznake, boje, kačenje, arhiva, korpa 30 dana), ekran snimanja, beleška, obrasci za posao i termin u istom stilu (1.0.17)
-4. [ ] Šabloni (slobodna, lista, nabavka, posao, termin, zapisnik), podsetnici, deljenje, izvoz
+4. [x] Šabloni (ugrađeni i sopstveni), podsetnici (i glasom: "podseti me sutra u 10"), deljenje, PDF, izvoz i rezervna kopija (1.0.18)
 5. [ ] Sinhronizacija na više uređaja (brisanje i sukobi), politika privatnosti, provera na telefonu, Android build tek na zahtev
+
+## Podsetnici
+- Na Androidu ih zakazuje telefon (expo-notifications), na webu stižu samo dok je stranica otvorena.
+- Izvor istine je `meta.podsetnik` u belešci; `uskladiPodsetnike()` iz toga pravi zakazana obaveštenja.
+- Šablon korisnika je beleška sa `meta.sablon`, pa se čuva i sinhronizuje kao i ostale.
 
 ## Testovi
 `npm test` pokriva diktat, čuvanje, pravila sinhronizacije i parser.

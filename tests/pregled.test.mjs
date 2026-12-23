@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { izdvoji, premesti, stavkeIzTeksta, sveOznake, uKolone, zaTrajnoBrisanje, citajTermin, citajBroj } from '../src/services/pregled.ts';
+import { izdvoji, premesti, stavkeIzTeksta, sveOznake, uKolone, zaTrajnoBrisanje, citajBroj } from '../src/services/pregled.ts';
 const b = (u, x = {}) => ({ uuid_lokalni: u, naslov: u, tip_zabelezke: 'beleska', ...x });
 const ids = l => l.map(x => x.uuid_lokalni).join();
 const sve = [b('a', { meta: { zakacena: true, oznake: ['Kuća'] } }), b('b', { stavke: [{ opis: 'Čelična šipka' }] }), b('c', { meta: { arhivirana: true } }),
@@ -26,12 +26,9 @@ test('tekst u stavke i premestanje', () => {
   assert.deepEqual(premesti([1, 2, 3, 4], 0, 2), [2, 3, 1, 4]); assert.deepEqual(premesti([1, 2, 3], 2, 0), [3, 1, 2]);
 });
 
-test('ručno unet termin i broj', () => {
-  const t = citajTermin('5.3.2027', '10:30');
-  assert.deepEqual([t.getDate(), t.getMonth(), t.getHours(), t.getMinutes()], [5, 2, 10, 30]);
-  assert.equal(citajTermin('05.03.2027.', '').getHours(), 9);
-  assert.equal(citajTermin('31.02.2027.', '10'), null);
-  assert.equal(citajTermin('5.3.2027', '25:00'), null);
-  assert.equal(citajTermin('sutra', '10'), null);
-  assert.deepEqual(['2,5', '1.200', '2.5', '1.200,50', '', 7].map(citajBroj), [2.5, 1200, 2.5, 1200.5, 0, 7]);
+test('broj kako se kuca', () => assert.deepEqual(['2,5', '1.200', '2.5', '1.200,50', '', 7].map(citajBroj), [2.5, 1200, 2.5, 1200.5, 0, 7]));
+test('sabloni se ne vide, podsetnici se izdvajaju', () => {
+  const l = [b('s', { meta: { sablon: true, oznake: ['X'] } }), b('p', { meta: { podsetnik: { pre: 0 } } }), b('o')];
+  assert.equal(ids(izdvoji(l, { prikaz: 'beleske' }).ostale), 'p,o'); assert.equal(ids(izdvoji(l, { prikaz: 'beleske', podsetnik: true }).ostale), 'p');
+  assert.deepEqual(sveOznake(l), []);
 });

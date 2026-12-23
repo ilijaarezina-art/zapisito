@@ -4,6 +4,7 @@ import { BeleskeBaza } from './beleskeBaza';
 import { novaStavka, stavkeIzTeksta, tekstIzStavki } from './pregled';
 import { Brisanje, pretplataVazi, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
 import { parsirajTekst } from './parser';
+import type { Podsetnik } from './podsetnikLogika';
 
 export interface StavkaSpecifikacije {
   id?: string;
@@ -28,6 +29,9 @@ export interface MetaBeleske {
   obrisana?: string | null;
   /** Stavke sa kućicama za štikliranje. */
   kucice?: boolean;
+  podsetnik?: Podsetnik | null;
+  /** Korisnikov šablon: ne prikazuje se među beleškama. */
+  sablon?: boolean;
 }
 
 export interface LokalniPodsetnik {
@@ -183,6 +187,32 @@ export const StorageService = {
       klijent_ime: '', lokacija: '', iznos: 0, valuta: 'RSD', je_kapara: false,
       rok_datum: null, opis_zadatka: '', je_zavrseno: false,
       meta: { kucice: stavke.length > 1 }
+    });
+  },
+
+  /** Nova beleška iz šablona. */
+  napraviOd(o: Partial<LokalniPodsetnik>): Promise<LokalniPodsetnik> {
+    return this.sacuvajPodsetnik({
+      tip_zabelezke: 'beleska', naslov: '', sirovi_tekst: '', klijent_ime: '', lokacija: '', iznos: 0, valuta: 'RSD',
+      je_kapara: false, rok_datum: null, opis_zadatka: '', je_zavrseno: false, ...o,
+      stavke: (o.stavke || []).map(s => ({ ...s, id: novaStavka().id }))
+    });
+  },
+
+  /** Dodaje samo beleške kojih nema. Ono što je već na uređaju kopija nikad ne menja. */
+  async vratiIzKopije(beleske: LokalniPodsetnik[]): Promise<number> {
+    return redom(async () => {
+      const ima = new Set((await sveSaTelefona()).map(b => b.uuid_lokalni));
+      const vlasnik_id = (await this.getKorisnik())?.id ?? null;
+      const nove = beleske.filter(b => !ima.has(b.uuid_lokalni) && ima.add(b.uuid_lokalni))
+        .map(b => ({ ...b, vlasnik_id, is_synced: false, izmenjeno: new Date().toISOString() }));
+      if (!nove.length) return 0;
+      await BeleskeBaza.upisi(nove, stareBeleske);
+      // Vraćena beleška više ne čeka brisanje na serveru
+      const vracene = new Set(nove.map(b => b.uuid_lokalni));
+      const brisanja = await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, []);
+      await AsyncStorage.setItem(STORAGE_KEYS.BRISANJA, JSON.stringify(brisanja.filter(b => !vracene.has(b.uuid))));
+      return nove.length;
     });
   },
 

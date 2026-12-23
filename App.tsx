@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, StatusBar, StyleSheet, View } from 'react-native';
+import { BackHandler, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { KorisnikCache, Nacrt, StorageService, TipBeleske } from './src/services/storage';
+import { Obavestenja } from './src/services/obavestenja';
+import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
+import { tipBeleske } from './src/services/pregled';
+import { KorisnikCache, LokalniPodsetnik, Nacrt, StorageService, TipBeleske } from './src/services/storage';
 import { SyncService } from './src/services/sync';
 import AdminScreen from './src/screens/AdminScreen';
 import AuthScreen from './src/screens/AuthScreen';
@@ -10,6 +13,7 @@ import NalogScreen from './src/screens/NalogScreen';
 import ObrazacScreen from './src/screens/ObrazacScreen';
 import PocetnaScreen from './src/screens/PocetnaScreen';
 import SnimanjeScreen from './src/screens/SnimanjeScreen';
+import { Dugme, DugmeIkona } from './src/ui/Dugmad';
 import { B } from './src/ui/tema';
 
 type Ekran =
@@ -85,6 +89,21 @@ export default function App() {
   const naNalog = useCallback(() => idiNa({ ime: 'nalog' }), [idiNa]);
   const naPrijavu = useCallback(() => idiNa({ ime: 'prijava' }), [idiNa]);
 
+  // Dodir na podsetnik otvara belešku, ali nikad ne prekida snimanje koje traje
+  const [cekaUuid, setCekaUuid] = useState<string | null>(null);
+  const [stigli, setStigli] = useState<LokalniPodsetnik[]>([]);
+  useEffect(() => {
+    const a = Obavestenja.naDodir(setCekaUuid);
+    const b = Obavestenja.naStigao(x => setStigli(l => [...l.filter(y => y.uuid_lokalni !== x.uuid_lokalni), x]));
+    return () => { a(); b(); };
+  }, []);
+  useEffect(() => {
+    if (!cekaUuid || !spremno || ekran.ime === 'snimanje') return;
+    setCekaUuid(null);
+    setStigli(l => l.filter(x => x.uuid_lokalni !== cekaUuid));
+    StorageService.getPodsetnik(cekaUuid).then(b => { if (b && !b.meta?.obrisana) naBelesku(b.uuid_lokalni, tipBeleske(b)); });
+  }, [cekaUuid, spremno, ekran.ime, naBelesku]);
+
   if (!spremno) return <View style={st.koren} />;
   const naVrhu = ekran.ime === 'pocetna';
 
@@ -132,12 +151,29 @@ export default function App() {
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} />}
         </View>
       )}
+      {stigli.length > 0 && (
+        <View style={st.podsetnik} accessibilityLiveRegion="assertive">
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={st.podsetnikVrsta}>Podsetnik</Text>
+            <Text style={st.podsetnikNaslov} numberOfLines={2}>{sadrzajObavestenja(stigli[0]).naslov}</Text>
+          </View>
+          <Dugme tekst="Otvori" onPress={() => setCekaUuid(stigli[0].uuid_lokalni)} />
+          <DugmeIkona ikona="zatvori" naziv="Skloni podsetnik" onPress={() => setStigli(l => l.slice(1))} />
+        </View>
+      )}
     </SafeAreaProvider>
   );
 }
 
 const st = StyleSheet.create({
   koren: { flex: 1, backgroundColor: B.podloga },
+  podsetnik: {
+    position: 'absolute', top: 12, left: 12, right: 12, maxWidth: 520, marginHorizontal: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: B.povrsina, borderRadius: 16, borderWidth: 1, borderColor: B.linija, padding: 12, paddingRight: 6,
+    ...Platform.select({ web: { boxShadow: '0 8px 24px rgba(20,33,28,0.22)' } as any, default: { elevation: 8 } })
+  },
+  podsetnikVrsta: { fontSize: 13, color: B.prigusen },
+  podsetnikNaslov: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: B.tekst },
   // Na webu visibility sklanja skriveni ekran i sa tastature
   sakriven: Platform.select({ web: { visibility: 'hidden' } as any, default: { opacity: 0 } })
 });

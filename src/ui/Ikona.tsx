@@ -21,6 +21,10 @@ const PUTANJE = {
   vrati: 'M4 5v5h5M4.500 10a8 8 0 1 1-.5 4',
   poruka: 'M4 4h16v12H9l-5 4z',
   novired: 'M20 5v7H6M10 8l-4 4 4 4',
+  zvono: 'M6 9a6 6 0 0 1 12 0c0 6 2.500 7 2.500 7h-17S6 15 6 9zM10 20a2.200 2.200 0 0 0 4 0',
+  podeli: 'M12 3v12M7.500 7.500L12 3l4.500 4.500M5 12v8h14v-8',
+  dokument: 'M6 2h8l5 5v15H6zM14 2v5h5M9 13h7M9 17h7',
+  sablon: 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z',
   meni: 'M4 6h16M4 12h16M4 18h16'
 };
 export type NazivIkone = keyof typeof PUTANJE;

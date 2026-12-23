@@ -1,6 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LokalniPodsetnik } from '../services/storage';
+import { zaNaplatu } from '../services/dokumenti';
+import { opisPodsetnika } from '../services/podsetnikLogika';
 import { NAJVISE_STAVKI_NA_KARTICI, tipBeleske } from '../services/pregled';
 import { DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
@@ -10,7 +12,7 @@ function podatakTipa(b: LokalniPodsetnik): string {
   const tip = tipBeleske(b);
   if (tip === 'beleska') return '';
   const delovi = [nazivTipa(tip)];
-  if (tip === 'posao' && b.iznos > 0) delovi.push(`${b.iznos.toLocaleString('sr-RS')} ${b.valuta}`);
+  if (tip === 'posao' && b.iznos > 0) delovi.push(`${zaNaplatu(b).toLocaleString('sr-RS')} ${b.valuta}`);
   if (tip === 'zakazano' && b.rok_datum) {
     delovi.push(new Date(b.rok_datum).toLocaleString('sr-Latn-RS', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }));
   }
@@ -28,6 +30,7 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
   const poredjane = [...stavke.filter(s => !s.kupljeno), ...stavke.filter(s => s.kupljeno)];
   const kucice = tip === 'nabavka' || (tip === 'beleska' && b.meta?.kucice);
   const podatak = podatakTipa(b);
+  const podsetnik = opisPodsetnika(b);
   const opis = b.naslov || stavke[0]?.opis || b.opis_zadatka || 'Prazna beleška';
 
   return (
@@ -49,7 +52,13 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
         ))}
         {stavke.length > NAJVISE_STAVKI_NA_KARTICI && <Text style={st.podatak}>još {stavke.length - NAJVISE_STAVKI_NA_KARTICI}</Text>}
         {!stavke.length && !!b.opis_zadatka && <Text style={st.stavkaTekst} numberOfLines={5}>{b.opis_zadatka}</Text>}
-        {!b.naslov && !stavke.length && !b.opis_zadatka && <Text style={st.podatak}>Prazna beleška</Text>}
+        {!b.naslov && !stavke.length && !b.opis_zadatka && !podatak && <Text style={st.podatak}>Prazna beleška</Text>}
+        {!!podsetnik && (
+          <View style={st.podsetnik}>
+            <Ikona naziv="zvono" velicina={14} boja={B.prigusen} />
+            <Text style={[st.podatak, { flexShrink: 1 }, podsetnik.prosao && { textDecorationLine: 'line-through' }]}>{podsetnik.tekst}</Text>
+          </View>
+        )}
       </Pressable>
       <View style={st.dno}>
         <View style={st.oznake}>
@@ -72,6 +81,7 @@ const st = StyleSheet.create({
   precrtano: { textDecorationLine: 'line-through', color: B.prigusen },
   kucica: { width: 16, height: 16, marginTop: 2, borderRadius: 4, borderWidth: 1.5, borderColor: B.prigusen, alignItems: 'center', justifyContent: 'center' },
   kucicaIma: { backgroundColor: B.akcenat, borderColor: B.akcenat },
+  podsetnik: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
   dno: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, minHeight: 44 },
   oznake: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 8 },
   oznaka: { fontSize: 12, fontWeight: '600', color: B.prigusen, backgroundColor: 'rgba(20,33,28,0.07)', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, maxWidth: '100%' }

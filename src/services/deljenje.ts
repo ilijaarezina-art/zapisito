@@ -1,4 +1,5 @@
-import { Linking } from 'react-native';
+import { Alert, Linking, Platform, Share } from 'react-native';
+import { tekstBeleske, zaNaplatu } from './dokumenti';
 import type { LokalniPodsetnik } from './storage';
 
 const cifra = (n: number) => n.toLocaleString('sr-RS');
@@ -15,13 +16,27 @@ function tekstPoruke(b: LokalniPodsetnik): string {
   }
   const redovi = [pozdrav];
   if (b.stavke?.length) {
-    redovi.push('specifikacija radova:', ...b.stavke.map(s => `- ${s.opis}: ${cifra(s.iznos)} ${s.valuta}`), `Ukupno: ${cifra(b.iznos)} ${b.valuta}`);
+    redovi.push('specifikacija radova:', ...b.stavke.map(s => `- ${s.opis}: ${cifra(s.iznos)} ${s.valuta}`), `Ukupno${b.obracunaj_pdv ? ' sa PDV-om' : ''}: ${cifra(zaNaplatu(b))} ${b.valuta}`);
   } else {
     redovi.push(`zabeležen je posao: ${b.opis_zadatka}.`);
-    if (b.iznos > 0) redovi.push(`Iznos: ${cifra(b.iznos)} ${b.valuta}.`);
+    if (b.iznos > 0) redovi.push(`Iznos: ${cifra(zaNaplatu(b))} ${b.valuta}.`);
   }
   redovi.push(`Rok: ${rok ? rok.toLocaleDateString('sr-RS') : 'uskoro'}.`);
   return redovi.join('\n');
+}
+
+/** Sistemski meni za deljenje. Na računaru bez tog menija tekst se kopira. */
+export async function podeliTekst(b: LokalniPodsetnik) {
+  const message = tekstBeleske(b);
+  const title = b.naslov || 'Beleška';
+  if (Platform.OS !== 'web') return void (await Share.share({ message, title }, { dialogTitle: title }));
+  if (navigator.share) {
+    try { return await navigator.share({ title, text: message }); } catch (e: any) {
+      if (e?.name === 'AbortError') return; // korisnik je odustao
+    }
+  }
+  await navigator.clipboard.writeText(message);
+  Alert.alert('Tekst je kopiran', 'Nalepite ga gde želite.');
 }
 
 /** WhatsApp poruka klijentu, a ako WhatsApp ne može da se otvori, SMS. */

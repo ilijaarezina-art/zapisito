@@ -3,9 +3,14 @@ import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, ScrollV
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PosaoObrazac from '../components/PosaoObrazac';
 import TerminObrazac from '../components/TerminObrazac';
+import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
+import { prazna } from '../services/sabloni';
 import { tipBeleske } from '../services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService } from '../services/storage';
 import { DugmeIkona } from '../ui/Dugmad';
+import { PanelAkcija } from '../ui/Panel';
+import PanelPodsetnik from '../ui/PanelPodsetnik';
+import { akcijeDeljenja } from '../ui/akcijeBeleske';
 import { B, SIRINA_TEKSTA } from '../ui/tema';
 
 export interface ObrazacProps {
@@ -13,12 +18,15 @@ export interface ObrazacProps {
   korisnik: KorisnikCache | null;
   /** Izmena se upisuje sama, kratko posle kucanja. */
   onIzmena: (izmena: Partial<LokalniPodsetnik>) => void;
+  onPodsetnik: () => void;
 }
 
 /** Ekran za posao i termin. Sve se čuva samo, kao i u beleškama. */
 export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: string; korisnik: KorisnikCache | null; onNazad: () => void }) {
   const ivice = useSafeAreaInsets();
   const [beleska, setBeleska] = useState<LokalniPodsetnik | null>(null);
+  const [panel, setPanel] = useState<'jos' | 'podsetnik' | null>(null);
+  const [rok, setRok] = useState<string | null>(null);
   const ceka = useRef<Partial<LokalniPodsetnik> | null>(null);
   const tajmer = useRef<any>(null);
   const lanac = useRef<Promise<any>>(Promise.resolve());
@@ -27,23 +35,33 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: strin
     clearTimeout(tajmer.current);
     const izmena = ceka.current;
     ceka.current = null;
-    if (izmena) lanac.current = lanac.current.then(() => StorageService.azurirajPodsetnik(uuid, izmena));
+    if (izmena) lanac.current = lanac.current.then(async () => {
+      await StorageService.azurirajPodsetnik(uuid, izmena);
+      if ('rok_datum' in izmena) uskladiPodsetnike(); // podsetnik prati termin
+    });
     return lanac.current;
   }, [uuid]);
 
   const onIzmena = useCallback((izmena: Partial<LokalniPodsetnik>) => {
+    if ('rok_datum' in izmena) setRok(izmena.rok_datum || null);
     ceka.current = { ...ceka.current, ...izmena };
     clearTimeout(tajmer.current);
     tajmer.current = setTimeout(upisi, 400);
   }, [upisi]);
 
-  useEffect(() => { StorageService.getPodsetnik(uuid).then(b => (b ? setBeleska(b) : onNazad())); }, [uuid]);
+  useEffect(() => { StorageService.getPodsetnik(uuid).then(b => { if (!b) return onNazad(); setBeleska(b); setRok(b.rok_datum); }); }, [uuid]);
   useEffect(() => {
     const a = AppState.addEventListener('change', s => { if (s !== 'active') upisi(); });
     return () => { a.remove(); upisi(); };
   }, [upisi]);
 
-  const nazad = useCallback(async () => { await upisi(); onNazad(); }, [upisi, onNazad]);
+  const nazad = useCallback(async () => {
+    await upisi();
+    // Otvoren šablon u koji ništa nije upisano ne ostaje među beleškama
+    const b = await StorageService.getPodsetnik(uuid);
+    if (b && prazna(b)) await StorageService.obrisiPodsetnik(uuid);
+    onNazad();
+  }, [upisi, onNazad]);
   useEffect(() => {
     const h = BackHandler.addEventListener('hardwareBackPress', () => { nazad(); return true; });
     return () => h.remove();
@@ -55,13 +73,35 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: strin
       <View style={st.vrh}>
         <DugmeIkona ikona="nazad" naziv="Nazad" onPress={nazad} />
         <Text style={st.naslov} accessibilityRole="header">{beleska ? (termin ? 'Termin' : 'Posao') : ''}</Text>
+        <View style={{ flex: 1 }} />
+        <DugmeIkona ikona="zvono" naziv="Podsetnik" aktivno={!!beleska?.meta?.podsetnik} onPress={() => setPanel('podsetnik')} />
+        <DugmeIkona ikona="jos" naziv="Još opcija" onPress={() => setPanel('jos')} />
       </View>
       {!beleska ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
         <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 + ivice.bottom }]} keyboardShouldPersistTaps="handled">
           {termin
-            ? <TerminObrazac beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} />
-            : <PosaoObrazac beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} />}
+            ? <TerminObrazac beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />
+            : <PosaoObrazac beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />}
         </ScrollView>
+      )}
+      {panel === 'podsetnik' && beleska && (
+        <PanelPodsetnik
+          podsetnik={beleska.meta?.podsetnik} termin={termin && rok ? new Date(rok) : null} onZatvori={() => setPanel(null)}
+          onSacuvaj={async p => {
+            setBeleska({ ...beleska, meta: { ...beleska.meta, podsetnik: p } });
+            await upisi();
+            await postaviPodsetnik(uuid, p);
+          }}
+        />
+      )}
+      {panel === 'jos' && beleska && (
+        <PanelAkcija
+          naslov={termin ? 'Termin' : 'Posao'} onZatvori={() => setPanel(null)}
+          akcije={[
+            ...akcijeDeljenja(tipBeleske(beleska), async () => { await upisi(); return StorageService.getPodsetnik(uuid); }),
+            { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { await upisi(); await StorageService.azurirajMetu(uuid, { obrisana: new Date().toISOString() }); onNazad(); } }
+          ]}
+        />
       )}
     </KeyboardAvoidingView>
   );

@@ -2,13 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import KarticaBeleske from '../components/KarticaBeleske';
-import { posaljiPoruku } from '../services/deljenje';
+import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
+import { sledeci } from '../services/podsetnikLogika';
+import { prazna } from '../services/sabloni';
 import { DANA_U_KORPI, izdvoji, Prikaz, sveOznake, tipBeleske, uArhivi, uKolone, uKorpi, zaTrajnoBrisanje } from '../services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
 import { SyncService } from '../services/sync';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import { Akcija, PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
+import PanelPodsetnik from '../ui/PanelPodsetnik';
+import PanelSablona from '../ui/PanelSablona';
+import { akcijeDeljenja } from '../ui/akcijeBeleske';
 import { B, potvrdi, TIPOVI } from '../ui/tema';
 
 interface Props {
@@ -32,11 +37,15 @@ export default function PocetnaScreen(p: Props) {
   const [pretraga, setPretraga] = useState('');
   const [tip, setTip] = useState<TipBeleske | null>(null);
   const [oznaka, setOznaka] = useState<string | null>(null);
-  const [panel, setPanel] = useState<{ vrsta: 'meni' | 'akcije' | 'boja' | 'oznake'; uuid?: string } | null>(null);
+  const [samoPodsetnici, setSamoPodsetnici] = useState(false);
+  const [panel, setPanel] = useState<{ vrsta: 'meni' | 'nova' | 'akcije' | 'boja' | 'oznake' | 'podsetnik'; uuid?: string } | null>(null);
   const [ponisti, setPonisti] = useState<{ tekst: string; vrati: () => Promise<void> } | null>(null);
   const [potrebnaPrijava, setPotrebnaPrijava] = useState(false);
 
-  const ucitaj = useCallback(async () => setBeleske(await StorageService.getSviPodsetnici()), []);
+  const ucitaj = useCallback(async () => {
+    setBeleske(await StorageService.getSviPodsetnici());
+    uskladiPodsetnike();
+  }, []);
   const sinhronizuj = useCallback(async () => {
     const r = await SyncService.izvrsiSinhronizaciju();
     setPotrebnaPrijava(!!r.potrebnaPrijava);
@@ -46,7 +55,10 @@ export default function PocetnaScreen(p: Props) {
   // Korpa se prazni sama, posle 30 dana
   useEffect(() => {
     (async () => {
-      for (const u of zaTrajnoBrisanje(await StorageService.getSviPodsetnici())) await StorageService.obrisiPodsetnik(u);
+      const sve = await StorageService.getSviPodsetnici();
+      // Uz staru korpu odlaze i beleške otvorene iz šablona u koje ništa nije upisano
+      const zaBrisanje = new Set([...zaTrajnoBrisanje(sve), ...sve.filter(prazna).map(b => b.uuid_lokalni)]);
+      for (const u of zaBrisanje) await StorageService.obrisiPodsetnik(u);
       ucitaj();
     })();
   }, [ucitaj]);
@@ -61,18 +73,20 @@ export default function PocetnaScreen(p: Props) {
     return () => { clearTimeout(jos); clearInterval(t); a.remove(); };
   }, [p.aktivan, ucitaj, sinhronizuj]);
 
+  const sveBeleske = () => { setTip(null); setOznaka(null); setSamoPodsetnici(false); };
+
   // Dugme "nazad": prvo pretraga, pa arhiva, tek onda izlaz iz aplikacije
   useEffect(() => {
     if (!p.aktivan) return;
     const h = BackHandler.addEventListener('hardwareBackPress', () => {
       if (pretraga) setPretraga('');
-      else if (tip || oznaka) { setTip(null); setOznaka(null); }
+      else if (tip || oznaka || samoPodsetnici) sveBeleske();
       else if (prikaz !== 'beleske') setPrikaz('beleske');
       else return false;
       return true;
     });
     return () => h.remove();
-  }, [p.aktivan, pretraga, tip, oznaka, prikaz]);
+  }, [p.aktivan, pretraga, tip, oznaka, samoPodsetnici, prikaz]);
 
   const tajmer = useRef<any>(null);
   const ponudiPonistavanje = (tekst: string, vrati: () => Promise<void>) => {
@@ -82,8 +96,18 @@ export default function PocetnaScreen(p: Props) {
   };
   useEffect(() => () => clearTimeout(tajmer.current), []);
 
-  const sve = beleske || [];
-  const { zakacene, ostale } = useMemo(() => izdvoji(sve, { prikaz, pretraga, tip, oznaka }), [beleske, prikaz, pretraga, tip, oznaka]);
+  const sve = useMemo(() => (beleske || []).filter(b => !b.meta?.sablon), [beleske]);
+  const sabloni = useMemo(() => (beleske || []).filter(b => b.meta?.sablon), [beleske]);
+  const { zakacene, ostale } = useMemo(() => {
+    const r = izdvoji(sve, { prikaz, pretraga, tip, oznaka, podsetnik: samoPodsetnici });
+    if (!samoPodsetnici) return r;
+    // Najbliži podsetnik je prvi, a prošli su na kraju
+    const sada = new Date();
+    const vreme = (b: LokalniPodsetnik) => sledeci(b, sada)?.getTime() ?? Infinity;
+    return { zakacene: [], ostale: [...r.zakacene, ...r.ostale].sort((a, b) => { const x = vreme(a), y = vreme(b); return x === y ? 0 : x < y ? -1 : 1; }) };
+  }, [sve, prikaz, pretraga, tip, oznaka, samoPodsetnici]);
+  const imaPodsetnika = useMemo(() => izdvoji(sve, { prikaz, podsetnik: true }), [sve, prikaz]);
+  const prikaziPodsetnike = imaPodsetnika.zakacene.length + imaPodsetnika.ostale.length > 0;
   const oznake = useMemo(() => sveOznake(sve), [beleske]);
   const tipovi = useMemo(() => {
     const ima = new Set(sve.filter(b => !uKorpi(b)).map(tipBeleske));
@@ -92,6 +116,7 @@ export default function PocetnaScreen(p: Props) {
 
   // Oznaka ili tip po kom se filtrira možda više ne postoji
   useEffect(() => { if (oznaka && !oznake.includes(oznaka)) setOznaka(null); }, [oznake, oznaka]);
+  useEffect(() => { if (samoPodsetnici && beleske && !prikaziPodsetnike) setSamoPodsetnici(false); }, [prikaziPodsetnike, samoPodsetnici]);
   useEffect(() => { if (tip && !tipovi.some(t => t.tip === tip)) setTip(null); }, [tipovi, tip]);
 
   const izabrana = panel?.uuid ? sve.find(b => b.uuid_lokalni === panel.uuid) : undefined;
@@ -131,9 +156,10 @@ export default function PocetnaScreen(p: Props) {
         naziv: b.meta?.zakacena ? 'Otkači sa vrha' : 'Zakači na vrh', ikona: 'zakaci' as const,
         onPress: () => izmeni(b, { zakacena: !b.meta?.zakacena })
       }]),
+      { naziv: 'Podsetnik', ikona: 'zvono', onPress: () => setPanel({ vrsta: 'podsetnik', uuid: b.uuid_lokalni }) },
       { naziv: 'Boja', ikona: 'boja', onPress: () => setPanel({ vrsta: 'boja', uuid: b.uuid_lokalni }) },
       { naziv: 'Oznake', ikona: 'oznaka', onPress: () => setPanel({ vrsta: 'oznake', uuid: b.uuid_lokalni }) },
-      ...(tipBeleske(b) === 'beleska' ? [] : [{ naziv: 'Pošalji poruku', ikona: 'poruka' as const, onPress: () => posaljiPoruku(b) }]),
+      ...akcijeDeljenja(tipBeleske(b), async () => b).map(a => (a.ikona === 'sablon' ? { ...a, onPress: async () => { await a.onPress(); ucitaj(); } } : a)),
       { naziv: arhivirana ? 'Vrati iz arhive' : 'Arhiviraj', ikona: 'arhiva', onPress: () => arhiviraj(b, !arhivirana) },
       { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: () => uKorpu(b) }
     ];
@@ -145,7 +171,7 @@ export default function PocetnaScreen(p: Props) {
   }, [p.onBeleska]);
   const meni = useCallback((b: LokalniPodsetnik) => setPanel({ vrsta: 'akcije', uuid: b.uuid_lokalni }), []);
 
-  const idiNa = (x: Prikaz) => { setPrikaz(x); setTip(null); setOznaka(null); setPretraga(''); };
+  const idiNa = (x: Prikaz) => { setPrikaz(x); sveBeleske(); setPretraga(''); };
 
   const sirina = Math.min(width, 1200) - 24;
   const brojKolona = Math.max(width < 320 ? 1 : 2, Math.floor(sirina / 260));
@@ -160,7 +186,7 @@ export default function PocetnaScreen(p: Props) {
   );
 
   const prazno = beleske && !zakacene.length && !ostale.length;
-  const filtrirano = !!(pretraga.trim() || tip || oznaka);
+  const filtrirano = !!(pretraga.trim() || tip || oznaka || samoPodsetnici);
 
   return (
     <View style={[st.ekran, { paddingTop: ivice.top }]}>
@@ -186,9 +212,10 @@ export default function PocetnaScreen(p: Props) {
           </View>
         )}
 
-        {prikaz !== 'korpa' && (tipovi.length > 0 || oznake.length > 0) && (
+        {prikaz !== 'korpa' && (tipovi.length > 0 || oznake.length > 0 || prikaziPodsetnike) && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.cipovi} contentContainerStyle={st.cipoviRed} keyboardShouldPersistTaps="handled">
-            <Cip tekst="Sve" aktivan={!tip && !oznaka} onPress={() => { setTip(null); setOznaka(null); }} />
+            <Cip tekst="Sve" aktivan={!tip && !oznaka && !samoPodsetnici} onPress={sveBeleske} />
+            {prikaziPodsetnike && <Cip tekst="Podsetnici" aktivan={samoPodsetnici} onPress={() => setSamoPodsetnici(!samoPodsetnici)} />}
             {tipovi.map(t => <Cip key={t.tip} tekst={t.naziv} aktivan={tip === t.tip} onPress={() => setTip(tip === t.tip ? null : t.tip)} />)}
             {oznake.map(o => <Cip key={'o_' + o} tekst={o} aktivan={oznaka === o} onPress={() => setOznaka(oznaka === o ? null : o)} />)}
           </ScrollView>
@@ -233,7 +260,7 @@ export default function PocetnaScreen(p: Props) {
 
       {prikaz === 'beleske' && (
         <View style={[st.dno, { bottom: 20 + ivice.bottom }]} pointerEvents="box-none">
-          <Pressable accessibilityRole="button" accessibilityLabel="Ukucaj belešku" onPress={p.onNova} style={({ pressed }) => [st.kucaj, pressed && { opacity: 0.7 }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Nova beleška ili šablon" onPress={() => setPanel({ vrsta: 'nova' })} style={({ pressed }) => [st.kucaj, pressed && { opacity: 0.7 }]}>
             <Ikona naziv="olovka" boja={B.akcenat} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Snimi belešku" onPress={p.onSnimi} style={({ pressed }) => [st.snimi, pressed && { opacity: 0.85 }]}>
@@ -252,6 +279,19 @@ export default function PocetnaScreen(p: Props) {
             { naziv: 'Korpa', ikona: 'korpa', onPress: () => idiNa('korpa') },
             { naziv: 'Nalog i čuvanje', ikona: 'nalog', onPress: p.onNalog }
           ]}
+        />
+      )}
+      {panel?.vrsta === 'nova' && (
+        <PanelSablona
+          moji={sabloni} onZatvori={zatvoriPanel} onPrazna={p.onNova}
+          onIzaberi={async o => { const b = await StorageService.napraviOd(o); p.onBeleska(b.uuid_lokalni, tipBeleske(b)); }}
+          onObrisi={s => obrisiZauvek([s], 'Obrisati šablon?')}
+        />
+      )}
+      {panel?.vrsta === 'podsetnik' && izabrana && (
+        <PanelPodsetnik
+          podsetnik={izabrana.meta?.podsetnik} termin={tipBeleske(izabrana) === 'zakazano' && izabrana.rok_datum ? new Date(izabrana.rok_datum) : null}
+          onSacuvaj={async x => { await postaviPodsetnik(izabrana.uuid_lokalni, x); await ucitaj(); sinhronizuj(); }} onZatvori={zatvoriPanel}
         />
       )}
       {panel?.vrsta === 'akcije' && izabrana && (
