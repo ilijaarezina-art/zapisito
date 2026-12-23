@@ -3,7 +3,7 @@
 // API.PHP — REST BACKEND ZA LIVE CPANEL SERVER (ZapišiTo)
 // ========================================================
 
-require_once 'config.php';
+require_once __DIR__ . '/config.php';
 
 $action = $_GET['action'] ?? '';
 $input = json_decode(file_get_contents('php://input'), true);
@@ -41,12 +41,103 @@ function osigurajKolonePodsetnici($pdo) {
     } catch (\Exception $e) {}
 }
 
+// ========================================================
+// PRIJAVA I PRAVA PRISTUPA
+// Novi token ("zt_" + 64 hex) je nasumican, a u bazi stoji samo njegov SHA-256.
+// Stari token (base64 "id:ime:vreme") moze svako da sastavi, pa se njime vise
+// NISTA ne moze procitati. Prihvata se samo da aplikacija sa Play-a i dalje
+// moze da posalje svoje beleske, dok se korisnik ponovo ne prijavi.
+// ========================================================
+const TRAJANJE_SESIJE_DANA = 365;
+const MAX_NEUSPESNIH_PRIJAVA = 10;
+const PERIOD_PRIJAVA_MINUTA = 15;
+
+function odgovoriGreskom(int $kod, string $poruka) {
+    http_response_code($kod);
+    echo json_encode(["status" => "error", "message" => $poruka], JSON_UNESCAPED_UNICODE);
+    exit();
+}
+
+function osigurajTabelePrijave($pdo) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sesije (
+        token_hash CHAR(64) NOT NULL PRIMARY KEY,
+        korisnik_id INT UNSIGNED NOT NULL,
+        kreirana DATETIME NOT NULL,
+        istice DATETIME NOT NULL
+    )");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS neuspesne_prijave (
+        kljuc CHAR(64) NOT NULL,
+        vreme DATETIME NOT NULL
+    )");
+}
+
+function procitajToken(): string {
+    // Apache/CGI ume da skloni Authorization zaglavlje, zato vise izvora
+    $h = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+    if (!$h && function_exists('getallheaders')) {
+        foreach (getallheaders() as $ime => $vrednost) {
+            if (strtolower($ime) === 'authorization') $h = $vrednost;
+        }
+    }
+    return preg_match('/^Bearer\s+(\S+)$/i', trim($h), $m) ? $m[1] : '';
+}
+
+function prijavljeniKorisnik($pdo): ?array {
+    $token = procitajToken();
+    if ($token === '') return null;
+
+    if (preg_match('/^zt_[0-9a-f]{64}$/', $token)) {
+        osigurajTabelePrijave($pdo);
+        $st = $pdo->prepare("SELECT k.*, s.token_hash FROM sesije s JOIN korisnici k ON k.id = s.korisnik_id
+                             WHERE s.token_hash = ? AND s.istice > ?");
+        $st->execute([hash('sha256', $token), date('Y-m-d H:i:s')]);
+        $k = $st->fetch();
+        if (!$k) return null;
+        $k['stari_token'] = false;
+        return $k;
+    }
+
+    $delovi = explode(':', (string)base64_decode($token, true));
+    if (count($delovi) < 3 || !ctype_digit($delovi[0])) return null;
+    $id = (int)array_shift($delovi);
+    array_pop($delovi);
+    $st = $pdo->prepare("SELECT * FROM korisnici WHERE id = ? AND korisnicko_ime = ?");
+    $st->execute([$id, implode(':', $delovi)]);
+    $k = $st->fetch();
+    if (!$k) return null;
+    $k['stari_token'] = true;
+    return $k;
+}
+
+function zahtevajPrijavu($pdo, bool $dozvoliStari = false): array {
+    $k = prijavljeniKorisnik($pdo);
+    if (!$k || ($k['stari_token'] && !$dozvoliStari)) {
+        odgovoriGreskom(401, 'Prijava je istekla. Odjavite se i prijavite ponovo.');
+    }
+    if (!$k['is_active']) odgovoriGreskom(403, 'Nalog nije aktivan.');
+    return $k;
+}
+
+function zahtevajAdmina($pdo): array {
+    $k = zahtevajPrijavu($pdo);
+    if ((int)$k['role_id'] !== 1) odgovoriGreskom(403, 'Nemate pravo pristupa.');
+    return $k;
+}
+
 switch ($action) {
     // ----------------------------------------------------
     // INICIJALIZACIJA BAZA I TABELA NA LIVE SERVERU
     // Poziva se jednom: https://vaš-domen.com/api.php?action=init_db
     // ----------------------------------------------------
     case 'init_db':
+        $vecPostoji = false;
+        try {
+            $vecPostoji = (bool)$pdo->query("SELECT id FROM korisnici LIMIT 1")->fetch();
+        } catch (\Exception $e) {
+            // Prazna baza: tabela jos ne postoji
+        }
+        if ($vecPostoji) zahtevajAdmina($pdo);
+        $pocetnaLozinka = null;
         try {
             // 1. Tabela role
             $pdo->exec("CREATE TABLE IF NOT EXISTS `role` (
@@ -80,17 +171,13 @@ switch ($action) {
                 CONSTRAINT `fk_korisnici_role` FOREIGN KEY (`role_id`) REFERENCES `role` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
             ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
-            // Super Admin 'ilija' sa hešovanom lozinkom 'Ilija1976'
-            $adminHash = password_hash('Ilija1976', PASSWORD_BCRYPT);
-            $stmt = $pdo->prepare("SELECT id FROM korisnici WHERE korisnicko_ime = 'ilija'");
-            $stmt->execute();
-            if ($stmt->rowCount() === 0) {
+            // Super Admin se pravi samo u praznoj bazi, sa nasumicnom lozinkom.
+            // Postojeca lozinka se nikad ne menja odavde.
+            if (!$pdo->query("SELECT id FROM korisnici LIMIT 1")->fetch()) {
+                $pocetnaLozinka = bin2hex(random_bytes(8));
                 $ins = $pdo->prepare("INSERT INTO korisnici (id, role_id, korisnicko_ime, lozinka, ime, token_active, token_expires_at) 
                                       VALUES (1, 1, 'ilija', ?, 'Ilija (Super Admin)', 1, '2099-12-31 23:59:59')");
-                $ins->execute([$adminHash]);
-            } else {
-                $upd = $pdo->prepare("UPDATE korisnici SET role_id = 1, lozinka = ?, token_active = 1, token_expires_at = '2099-12-31 23:59:59' WHERE korisnicko_ime = 'ilija'");
-                $upd->execute([$adminHash]);
+                $ins->execute([password_hash($pocetnaLozinka, PASSWORD_BCRYPT)]);
             }
 
             // 3. Tabela podsetnici
@@ -138,11 +225,13 @@ switch ($action) {
 
             echo json_encode([
                 "status" => "success",
-                "message" => "Sve tabele uspešno kreirane u bazi bookmymurs_zapisi_to! Super admin nalog 'ilija' je spreman."
+                "message" => "Sve tabele su spremne.",
+                "pocetna_admin_lozinka" => $pocetnaLozinka
             ]);
         } catch (Exception $e) {
             http_response_code(500);
-            echo json_encode(["status" => "error", "message" => $e->getMessage()]);
+            error_log('ZapisiTo init_db: ' . $e->getMessage());
+            echo json_encode(["status" => "error", "message" => "Priprema baze nije uspela."]);
         }
         break;
 
@@ -159,27 +248,38 @@ switch ($action) {
             exit();
         }
 
+        osigurajTabelePrijave($pdo);
+        $kljucPrijave = hash('sha256', mb_strtolower($username) . '|' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $granica = date('Y-m-d H:i:s', time() - PERIOD_PRIJAVA_MINUTA * 60);
+        $pdo->prepare("DELETE FROM neuspesne_prijave WHERE vreme < ?")->execute([$granica]);
+        $br = $pdo->prepare("SELECT COUNT(*) FROM neuspesne_prijave WHERE kljuc = ?");
+        $br->execute([$kljucPrijave]);
+        if ((int)$br->fetchColumn() >= MAX_NEUSPESNIH_PRIJAVA) {
+            odgovoriGreskom(429, 'Previše neuspešnih pokušaja. Pokušajte ponovo za ' . PERIOD_PRIJAVA_MINUTA . ' minuta.');
+        }
+
         $stmt = $pdo->prepare("SELECT k.*, r.naziv as role_naziv FROM korisnici k JOIN role r ON k.role_id = r.id WHERE k.korisnicko_ime = ?");
         $stmt->execute([$username]);
         $user = $stmt->fetch();
 
-        $isPasswordOk = password_verify($password, $user['lozinka']);
-        // Oprostivo za admina: prihvata i Ilija1976 i ilija1976
-        if (!$isPasswordOk && strtolower($username) === 'ilija' && strtolower($password) === 'ilija1976') {
-            $isPasswordOk = true;
+        if (!$user || !password_verify($password, $user['lozinka'])) {
+            $pdo->prepare("INSERT INTO neuspesne_prijave (kljuc, vreme) VALUES (?, ?)")
+                ->execute([$kljucPrijave, date('Y-m-d H:i:s')]);
+            odgovoriGreskom(401, 'Pogrešno korisničko ime ili lozinka.');
         }
-
-        if (!$user || !$isPasswordOk) {
-            http_response_code(401);
-            echo json_encode(["status" => "error", "message" => "Pogrešno korisničko ime ili lozinka."]);
-            exit();
-        }
+        $pdo->prepare("DELETE FROM neuspesne_prijave WHERE kljuc = ?")->execute([$kljucPrijave]);
 
         if (!$user['is_active']) {
             http_response_code(403);
             echo json_encode(["status" => "error", "message" => "Nalog je deaktiviran."]);
             exit();
         }
+
+        $noviToken = 'zt_' . bin2hex(random_bytes(32));
+        $pdo->prepare("DELETE FROM sesije WHERE istice < ?")->execute([date('Y-m-d H:i:s')]);
+        $pdo->prepare("INSERT INTO sesije (token_hash, korisnik_id, kreirana, istice) VALUES (?, ?, ?, ?)")
+            ->execute([hash('sha256', $noviToken), $user['id'], date('Y-m-d H:i:s'),
+                       date('Y-m-d H:i:s', time() + TRAJANJE_SESIJE_DANA * 86400)]);
 
         // Ažuriraj vreme poslednjeg kontakta
         $pdo->prepare("UPDATE korisnici SET poslednja_sinhronizacija = NOW() WHERE id = ?")->execute([$user['id']]);
@@ -190,7 +290,7 @@ switch ($action) {
 
         echo json_encode([
             "status" => "success",
-            "token" => base64_encode($user['id'] . ":" . $user['korisnicko_ime'] . ":" . time()),
+            "token" => $noviToken,
             "korisnik" => [
                 "id" => (int)$user['id'],
                 "role_id" => (int)$user['role_id'],
@@ -224,7 +324,7 @@ switch ($action) {
 
         $stmt = $pdo->prepare("SELECT id FROM korisnici WHERE korisnicko_ime = ?");
         $stmt->execute([$username]);
-        if ($stmt->rowCount() > 0) {
+        if ($stmt->fetch()) {
             http_response_code(400);
             echo json_encode(["status" => "error", "message" => "Korisničko ime je već zauzeto."]);
             exit();
@@ -235,7 +335,7 @@ switch ($action) {
                               VALUES (2, ?, ?, ?, ?, ?, 0, 0)");
         $ins->execute([$username, $hash, $ime, $telefon, $email]);
 
-        echo json_encode(["status" => "success", "message" => "Uspešna registracija. Dobili ste 10 besplatnih unosa!"]);
+        echo json_encode(["status" => "success", "message" => "Uspešna registracija."]);
         break;
 
     // ----------------------------------------------------
@@ -243,24 +343,11 @@ switch ($action) {
     // ----------------------------------------------------
     case 'sync':
         osigurajKolonePodsetnici($pdo);
-        $userId = (int)($_GET['korisnik_id'] ?? ($input['korisnik_id'] ?? 0));
+        // Korisnik se utvrđuje ISKLJUČIVO iz tokena, nikad iz poslatog korisnik_id
+        $user = zahtevajPrijavu($pdo, true);
+        $userId = (int)$user['id'];
         $lokalniUnosi = $input['lokalni_unosi'] ?? [];
-
-        if (!$userId) {
-            http_response_code(400);
-            echo json_encode(["status" => "error", "message" => "Nedostaje ID korisnika."]);
-            exit();
-        }
-
-        $stmt = $pdo->prepare("SELECT token_active, token_expires_at, besplatni_unosi_iskorisceno, is_active FROM korisnici WHERE id = ?");
-        $stmt->execute([$userId]);
-        $user = $stmt->fetch();
-
-        if (!$user || !$user['is_active']) {
-            http_response_code(403);
-            echo json_encode(["status" => "error", "message" => "Nalog nije aktivan."]);
-            exit();
-        }
+        $novaAplikacija = (int)($input['verzija_api'] ?? 1) >= 2;
 
         $sada = new DateTime();
         $istek = $user['token_expires_at'] ? new DateTime($user['token_expires_at']) : null;
@@ -273,9 +360,12 @@ switch ($action) {
             $uuid = trim($unos['uuid_lokalni'] ?? '');
             if (!$uuid) continue;
 
-            $chk = $pdo->prepare("SELECT id FROM podsetnici WHERE uuid_lokalni = ?");
+            $chk = $pdo->prepare("SELECT id, korisnik_id FROM podsetnici WHERE uuid_lokalni = ?");
             $chk->execute([$uuid]);
             $postoji = $chk->fetch();
+            if ($postoji && (int)$postoji['korisnik_id'] !== $userId) {
+                continue; // Tuđa beleška se nikad ne menja
+            }
 
             $stavkeJson = !empty($unos['stavke']) ? json_encode($unos['stavke'], JSON_UNESCAPED_UNICODE) : null;
             $tipZabelezke = !empty($unos['tip_zabelezke']) ? $unos['tip_zabelezke'] : 'posao';
@@ -341,8 +431,10 @@ switch ($action) {
                 continue;
             }
 
-            if (!$pretplataAktivna && $iskorisceno >= 10) {
-                continue; // Limit dostignut
+            // Nova aplikacija: beleške su neograničene na telefonu, a slanje novih na server je
+            // deo pretplate. Stara aplikacija sa Play-a zadržava dosadašnjih 10 besplatnih unosa.
+            if (!$pretplataAktivna && ($novaAplikacija || $iskorisceno >= 10)) {
+                continue;
             }
 
             $ins = $pdo->prepare("INSERT INTO podsetnici 
@@ -381,6 +473,24 @@ switch ($action) {
 
         $pdo->prepare("UPDATE korisnici SET besplatni_unosi_iskorisceno = ?, poslednja_sinhronizacija = NOW() WHERE id = ?")
             ->execute([$iskorisceno, $userId]);
+
+        $licencaOdgovor = [
+            "token_active" => $pretplataAktivna ? 1 : 0,
+            "token_expires_at" => $user['token_expires_at'],
+            "besplatni_unosi_iskorisceno" => $iskorisceno,
+            "server_vreme" => date('c')
+        ];
+
+        if ($user['stari_token']) {
+            // Star, nepotpisan token: potvrdi prijem, ali ne vraćaj nijednu belešku
+            echo json_encode([
+                "status" => "success",
+                "snimljeni_uuid" => $snimljeni,
+                "potrebna_prijava" => true,
+                "licenca" => $licencaOdgovor
+            ]);
+            break;
+        }
 
         // Dvosmerna sinhronizacija: vrati sve podsetnike ovog korisnika sa servera
         $stmtSvi = $pdo->prepare("SELECT * FROM podsetnici WHERE korisnik_id = ? ORDER BY kreirano_na_uredjaju DESC");
@@ -459,12 +569,7 @@ switch ($action) {
             "status" => "success",
             "snimljeni_uuid" => $snimljeni,
             "server_podsetnici" => $formatiraniPodsetnici,
-            "licenca" => [
-                "token_active" => $pretplataAktivna ? 1 : 0,
-                "token_expires_at" => $user['token_expires_at'],
-                "besplatni_unosi_iskorisceno" => $iskorisceno,
-                "server_vreme" => date('c')
-            ]
+            "licenca" => $licencaOdgovor
         ]);
         break;
 
@@ -472,6 +577,7 @@ switch ($action) {
     // ADMIN: LISTA KORISNIKA
     // ----------------------------------------------------
     case 'admin_users':
+        zahtevajAdmina($pdo);
         $stmt = $pdo->query("SELECT k.id, k.korisnicko_ime, k.ime, k.prezime, k.broj_telefona, 
                                     k.token_active, k.token_expires_at, k.besplatni_unosi_iskorisceno, 
                                     k.is_active, k.created_at, r.naziv as rola,
@@ -484,6 +590,7 @@ switch ($action) {
     // ADMIN: DODELA PRETPLATE (+30 dana)
     // ----------------------------------------------------
     case 'admin_extend':
+        zahtevajAdmina($pdo);
         $targetId = (int)($input['korisnik_id'] ?? 0);
         $tacanDatum = trim($input['tacan_datum'] ?? ($input['novi_rok'] ?? ''));
 
@@ -520,6 +627,7 @@ switch ($action) {
     // ADMIN: BLOKIRANJE / ODBLOKIRANJE KORISNIKA
     // ----------------------------------------------------
     case 'admin_toggle_status':
+        zahtevajAdmina($pdo);
         $targetId = (int)($input['korisnik_id'] ?? 0);
         $isActive = isset($input['is_active']) ? (int)$input['is_active'] : 0;
 
@@ -549,17 +657,12 @@ switch ($action) {
     // IZMENA PODATAKA KORISNIKA (PROFIL)
     // ----------------------------------------------------
     case 'update_profile':
-        $userId = (int)($input['korisnik_id'] ?? 0);
+        $prijavljen = zahtevajPrijavu($pdo);
+        $userId = (int)$prijavljen['id'];
         $ime = trim($input['ime'] ?? '') ?: null;
         $telefon = trim($input['broj_telefona'] ?? '') ?: null;
         $email = trim($input['email'] ?? '') ?: null;
         $novaLozinka = trim($input['nova_lozinka'] ?? '');
-
-        if (!$userId) {
-            http_response_code(400);
-            echo json_encode(["status" => "error", "message" => "Nedostaje ID korisnika."]);
-            exit();
-        }
 
         if ($novaLozinka) {
             if (strlen($novaLozinka) < 6) {
@@ -570,6 +673,9 @@ switch ($action) {
             $hash = password_hash($novaLozinka, PASSWORD_BCRYPT);
             $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ?, email = ?, lozinka = ? WHERE id = ?");
             $upd->execute([$ime, $telefon, $email, $hash, $userId]);
+            // Nova lozinka odjavljuje sve druge uređaje
+            $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ? AND token_hash <> ?")
+                ->execute([$userId, $prijavljen['token_hash']]);
         } else {
             $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ?, email = ? WHERE id = ?");
             $upd->execute([$ime, $telefon, $email, $userId]);
@@ -591,13 +697,8 @@ switch ($action) {
     // BRISANJE NALOGA I SVIH PODATAKA KORISNIKA
     // ----------------------------------------------------
     case 'delete_account':
-        $userId = (int)($input['korisnik_id'] ?? 0);
-
-        if (!$userId) {
-            http_response_code(400);
-            echo json_encode(["status" => "error", "message" => "Nedostaje ID korisnika."]);
-            exit();
-        }
+        $prijavljen = zahtevajPrijavu($pdo);
+        $userId = (int)$prijavljen['id'];
 
         if ($userId === 1) {
             http_response_code(400);
@@ -606,6 +707,7 @@ switch ($action) {
         }
 
         // Briše korisnika, a zbog ON DELETE CASCADE u bazi automatski briše i sve njegove podsetnike
+        $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ?")->execute([$userId]);
         $del = $pdo->prepare("DELETE FROM korisnici WHERE id = ?");
         $del->execute([$userId]);
 
@@ -620,28 +722,11 @@ switch ($action) {
     // ----------------------------------------------------
     case 'delete_podsetnik':
         $uuid = trim($input['uuid_lokalni'] ?? '');
-        $userId = (int)($input['korisnik_id'] ?? 0);
-
-        if (!$userId) {
-            $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-            if (preg_match('/Bearer\s+(\S+)/', $authHeader, $matches)) {
-                $token = $matches[1];
-                $parts = explode('.', $token);
-                if (count($parts) === 3) {
-                    $payload = json_decode(base64_decode($parts[1]), true);
-                    $userId = (int)($payload['id'] ?? 0);
-                }
-            }
-        }
+        $userId = (int)zahtevajPrijavu($pdo, true)['id'];
 
         if ($uuid) {
-            if ($userId) {
-                $pdo->prepare("DELETE FROM podsetnici WHERE uuid_lokalni = ? AND korisnik_id = ?")
-                    ->execute([$uuid, $userId]);
-            } else {
-                $pdo->prepare("DELETE FROM podsetnici WHERE uuid_lokalni = ?")
-                    ->execute([$uuid]);
-            }
+            $pdo->prepare("DELETE FROM podsetnici WHERE uuid_lokalni = ? AND korisnik_id = ?")
+                ->execute([$uuid, $userId]);
         }
 
         echo json_encode([
@@ -650,11 +735,20 @@ switch ($action) {
         ]);
         break;
 
+    // ----------------------------------------------------
+    // ODJAVA (poništava token ovog uređaja)
+    // ----------------------------------------------------
+    case 'logout':
+        $prijavljen = zahtevajPrijavu($pdo);
+        $pdo->prepare("DELETE FROM sesije WHERE token_hash = ?")->execute([$prijavljen['token_hash']]);
+        echo json_encode(["status" => "success", "message" => "Odjavljeni ste."]);
+        break;
+
     default:
         echo json_encode([
             "status" => "online",
             "message" => "ZapišiTo Live cPanel API je aktivan.",
-            "baza" => DB_NAME
+            "zaglavlje_prijave_stize" => procitajToken() !== ''
         ]);
         break;
 }

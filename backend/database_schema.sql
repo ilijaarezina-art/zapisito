@@ -39,26 +39,8 @@ CREATE TABLE IF NOT EXISTS `korisnici` (
   CONSTRAINT `fk_korisnici_role` FOREIGN KEY (`role_id`) REFERENCES `role` (`id`) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB AUTO_INCREMENT=1 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Ubacivanje Super Admin korisnika: ilija / Ilija1976 (BCrypt hash)
-INSERT INTO `korisnici` (
-  `id`, 
-  `role_id`, 
-  `korisnicko_ime`, 
-  `lozinka`, 
-  `ime`, 
-  `token_active`, 
-  `token_expires_at`, 
-  `created_at`
-) VALUES (
-  1, 
-  1, 
-  'ilija', 
-  '$2b$10$U2K8X1q1V87oZ76D.gNf/ez.6vP8j14mY9gU90Pj9W2G7oB2J/9Oq', -- Heš za Ilija1976
-  'Ilija (Super Admin)', 
-  1, 
-  '2099-12-31 23:59:59', 
-  NOW()
-) ON DUPLICATE KEY UPDATE `korisnicko_ime`=VALUES(`korisnicko_ime`);
+-- Super Admin nalog se NE upisuje odavde: pravi ga api.php?action=init_db
+-- u praznoj bazi, sa nasumicnom lozinkom.
 
 -- 3. Tabela: podsetnici
 CREATE TABLE IF NOT EXISTS `podsetnici` (
