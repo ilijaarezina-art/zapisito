@@ -1,3 +1,4 @@
+import type { VrstaSnimanja } from './podesavanja';
 import type { LokalniPodsetnik } from './storage';
 
 export type Osnova = Partial<LokalniPodsetnik>;
@@ -19,6 +20,21 @@ export function poljeZapisnika(opis: string): { naziv: string; vrednost: string 
 }
 export const upisiPolje = (naziv: string, vrednost: string) => `${naziv}: ${vrednost}`;
 export const jeZapisnik = (stavke: { opis: string }[]) => stavke.filter(s => poljeZapisnika(s.opis || '')).length > 1;
+
+/** Kategorije na početnom ekranu, istim redom kao dugmad „Napravi novo“. */
+export const KATEGORIJE: { vrsta: VrstaSnimanja; naziv: string }[] = [
+  { vrsta: 'beleska', naziv: 'Beleške' }, { vrsta: 'zapisnik', naziv: 'Zapisnici' }, { vrsta: 'lista', naziv: 'Liste' },
+  { vrsta: 'nabavka', naziv: 'Nabavke' }, { vrsta: 'posao', naziv: 'Poslovi' }, { vrsta: 'zakazano', naziv: 'Termini' }
+];
+/** Zapisnik i lista nemaju svoj tip u bazi, prepoznaju se po sadržaju. */
+export function kategorija(b: LokalniPodsetnik): VrstaSnimanja {
+  const tip = b.tip_zabelezke || 'posao';
+  if (tip !== 'beleska') return tip;
+  return jeZapisnik(b.stavke || []) ? 'zapisnik' : b.meta?.kucice ? 'lista' : 'beleska';
+}
+/** Samo kategorije u kojima nečeg ima. Redosled beležaka unutar njih ostaje. */
+export const poKategorijama = (sve: LokalniPodsetnik[]) =>
+  KATEGORIJE.map(k => ({ ...k, beleske: sve.filter(b => kategorija(b) === k.vrsta) })).filter(k => k.beleske.length > 0);
 
 const veliko = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 

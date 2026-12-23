@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import type { LokalniPodsetnik } from '../services/storage';
 import { usePodesavanja } from '../services/podesavanja';
 import { zaNaplatu } from '../services/dokumenti';
+import { poljeZapisnika } from '../services/sabloni';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { NAJVISE_STAVKI_NA_KARTICI, tipBeleske } from '../services/pregled';
 import { DugmeIkona } from '../ui/Dugmad';
@@ -27,7 +28,7 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
   const { zavrseneNaKraj } = usePodesavanja(); // kartica je memo, pa sama prati i temu
   const c = boja(b.meta?.boja);
   const tip = tipBeleske(b);
-  const stavke = (b.stavke || []).filter(s => s.opis.trim());
+  const stavke = (b.stavke || []).filter(s => s.opis.trim() && poljeZapisnika(s.opis)?.vrednost.trim() !== '');
   // Prvo ono što je ostalo da se uradi
   const poredjane = !zavrseneNaKraj ? stavke : [...stavke.filter(s => !s.kupljeno), ...stavke.filter(s => s.kupljeno)];
   const kucice = tip === 'nabavka' || (tip === 'beleska' && b.meta?.kucice);

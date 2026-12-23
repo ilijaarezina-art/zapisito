@@ -73,7 +73,7 @@ test('zaustavi ceka poslednje reci', sa(async () => {
 }));
 test('zaustavi kad motor cuti: istekne i sacuva privremeno', sa(async tik => {
   const { dik, d } = pripremi(); await dik.pokreni(); d().rezultat('nešto', false);
-  const p = dik.zaustavi(); tik(1600); assert.equal(await p, 'nešto');
+  const p = dik.zaustavi(); tik(3100); assert.equal(await p, 'nešto');
 }));
 test('odbijen mikrofon staje, bez beskonacnog pokretanja', sa(async tik => {
   const { dik, motor, log, d } = pripremi(); await dik.pokreni(); d().greska('not-allowed'); d().kraj(); tik(5000);
@@ -97,4 +97,29 @@ test('prekini ne zove nista vise', sa(async tik => {
 test('nastavak na postojeci tekst', sa(async () => {
   const { dik, log, d } = pripremi({ pocetniTekst: 'hleb\n' }); await dik.pokreni(); d().rezultat('mleko', true);
   assert.equal(log.tekst, 'hleb\nmleko');
+}));
+test('prazan zavrsni rezultat ne brise prikazane reci', () => {
+  const s = new SastavljacGovora();
+  s.primi('marko i ana', false); s.primi('', true); s.primi('jovan', true);
+  assert.equal(s.stanje().tekst, 'marko i ana jovan');
+  const a = new SastavljacGovora(true);
+  a.primi('marko i ana', false); a.primi('', true); a.primi('marko i ana jovan', true);
+  assert.equal(a.stanje().tekst, 'marko i ana jovan');
+});
+test('telefon odbaci privremeni tekst posle pauze: prva recenica ostaje', () => {
+  const s = new SastavljacGovora(false, true);
+  s.primi('rok je do petka', false); s.primi('marko', false);
+  assert.equal(s.stanje().tekst, 'rok je do petka marko');
+  s.primi('marko naručuje', false); s.primi('marko naručuje materijal', true);
+  assert.equal(s.stanje().tekst, 'rok je do petka marko naručuje materijal');
+  const n = new SastavljacGovora(false, true);
+  n.primi('rok je do petka', false); n.primi('marko', false); n.primi('rok je do petka marko dolazi', true);
+  assert.equal(n.stanje().tekst, 'rok je do petka marko dolazi');
+  const b = new SastavljacGovora(false, true);
+  b.primi('dvesta pedeset kvadratnih metara', false); b.primi('250 m²', true);
+  assert.equal(b.stanje().tekst, '250 m²');
+});
+test('nova sesija se otvara bez razmaka kad motor to dozvoli', sa(async tik => {
+  const { dik, motor, d } = pripremi(); motor.razmakMs = 0; await dik.pokreni(); tik(5000);
+  d().rezultat('hleb', true); d().kraj(); tik(1); assert.equal(motor.sesija, 2);
 }));

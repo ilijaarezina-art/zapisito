@@ -65,3 +65,9 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - radnja koja sklanja belešku kaže gde se beleška nalazi i nudi povratak;
 - u zapisniku govor i kucanje idu u izabrano polje; ako polje nije izabrano, aplikacija to kaže;
 - „Snimi“ nudi iste vrste kao „Napravi novo“ (`VRSTE`).
+
+## 1.0.25: govor bez gubljenja reči i kategorije
+
+- `diktat.ts`: prazan završni rezultat ne briše prikazan tekst; na Androidu se čuva rečenica koju prepoznavanje odbaci posle pauze; razmak između sesija je 0 ms na webu i 50 ms na Androidu (pre 200 ms).
+- „Slušam“ se prikazuje tek kad je mikrofon stvarno otvoren, do tada piše „Sačekajte“. Ekran se ne gasi dok se diktira u zapisnik.
+- Početni ekran: beleške su pod naslovima Beleške, Zapisnici, Liste, Nabavke, Poslovi, Termini (`kategorija`, `poKategorijama` u `sabloni.ts`). Kategorija može da se sakrije, prikazuje najviše 4 (ili dva reda) pa „prikaži sve“. Podešavanje „Početni ekran“ vraća prikaz „Sve zajedno“.

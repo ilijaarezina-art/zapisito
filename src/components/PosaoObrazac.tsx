@@ -61,6 +61,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
   }));
   const [slusa, setSlusa] = useState(false);
   const [cuje, setCuje] = useState('');
+  const [cujeSe, setCujeSe] = useState(false); // mikrofon je stvarno otvoren
   const [praviPdf, setPraviPdf] = useState(false);
   // Uvek najnovije stanje: govor stiže i dok se pravi PDF
   const oRef = useRef(o);
@@ -109,9 +110,11 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
     if (slusa) { await VoiceService.zaustavi(); return; }
     const ima = await StorageService.imaPretplatu();
     if (!smeSnimanje('posao', ima, await StorageService.getProbe(), podesavanja().brojProba, beleska.uuid_lokalni)) return setZakljucano(true);
+    setCujeSe(false);
     setSlusa(true);
     setCuje('');
     await VoiceService.diktiraj({
+      onPocetak: () => setCujeSe(true),
       onPromena: s => { if (s.tekucaStavka) setCuje(s.tekucaStavka); },
       onStavka: t => {
         if (trosiProbu('posao', ima)) StorageService.iskoristiProbu(beleska.uuid_lokalni); // jedan posao troši najviše jednu
@@ -190,7 +193,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata 
             <View style={st.zbirRed}><Text style={st.pomoc}>Iznos</Text><Text style={st.iznos}>{cifra(Number(s.iznos) || 0)} {o.valuta}</Text></View>
           </View>
         ))}
-        {slusa && <Text style={st.cuje} accessibilityLiveRegion="polite">{cuje || 'Slušam. Recite na primer: lepak 1200 kg po 95 dinara.'}</Text>}
+        {slusa && <Text style={st.cuje} accessibilityLiveRegion="polite">{cuje || (cujeSe ? 'Slušam. Recite na primer: lepak 1200 kg po 95 dinara.' : 'Sačekajte, uključujem mikrofon...')}</Text>}
         <View style={st.dugmad}>
           <Dugme tekst="Dodaj stavku" vrsta="sporedno" onPress={novaPrazna} style={{ flexGrow: 1 }} />
           <Dugme tekst={slusa ? 'Zaustavi' : 'Diktiraj stavke'} onPress={diktiraj} style={{ flexGrow: 1, ...(slusa ? { backgroundColor: B.snimanje } : {}) }} />

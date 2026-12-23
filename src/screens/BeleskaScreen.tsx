@@ -1,3 +1,4 @@
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,6 +54,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   const tajmer = useRef<any>(null);
   const { traka, pokazi, skloni } = useTraka();
   const [slusa, setSlusa] = useState<string | null>(null);
+  const [cujeSe, setCujeSe] = useState(false); // mikrofon je stvarno otvoren
   const [izabrano, setIzabrano] = useState<string | null>(null);
   const polja = useRef<Record<string, TextInput | null>>({});
 
@@ -192,6 +194,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
     Keyboard.dismiss();
     skloni();
     setIzabrano(id);
+    setCujeSe(false);
     setSlusa(id);
     const kraj = () => {
       const v = poljeZapisnika(stanje.current.stavke.find(s => s.id === id)?.opis || '')?.vrednost || '';
@@ -200,12 +203,19 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
     };
     await VoiceService.diktiraj({
       pocetniTekst: p.vrednost.trim() ? p.vrednost.trim() + '\n' : '',
+      onPocetak: () => setCujeSe(true),
       onPromena: s => izmeniPolje(id, p.naziv, s.tekst),
       onGreska: (_k, poruka) => { kraj(); pokazi(poruka); },
       onKraj: kraj
     });
   };
   useEffect(() => () => VoiceService.prekini(), []);
+  useEffect(() => {
+    if (!slusa) return;
+    // Kad se ekran ugasi, telefon oduzme mikrofon usred rečenice
+    const budan = activateKeepAwakeAsync('zapisnik').catch(() => {});
+    return () => { budan.then(() => deactivateKeepAwake('zapisnik')).catch(() => {}); };
+  }, [slusa]);
 
   const dopuni = async () => {
     if (!zapisnik) return onDopuni(await osiguraj());
@@ -295,10 +305,11 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
                     <Text style={[st.govoriTekst, ovde && { color: '#FFFFFF' }]}>{ovde ? 'Zaustavi' : 'Govori'}</Text>
                   </Pressable>
                 </View>
+                {ovde && !!vrednost.trim() && <Text style={st.nazivPolja}>{cujeSe ? 'Slušam, govorite...' : 'Sačekajte, uključujem mikrofon...'}</Text>}
                 <TextInput
                   style={[st.deoUnos, izabrano === s.id && { borderColor: B.akcenat }]} value={vrednost} editable={!ovde} multiline scrollEnabled={false}
                   onFocus={() => setIzabrano(s.id)} onChangeText={t => izmeniPolje(s.id, naziv, t)}
-                  placeholder={ovde ? 'Slušam, govorite...' : POLJA_ZAPISNIKA.find(p => p.naziv === naziv)!.primer} placeholderTextColor={B.nagovestaj} accessibilityLabel={naziv}
+                  placeholder={ovde ? (cujeSe ? 'Slušam, govorite...' : 'Sačekajte, uključujem mikrofon...') : POLJA_ZAPISNIKA.find(p => p.naziv === naziv)!.primer} placeholderTextColor={B.nagovestaj} accessibilityLabel={naziv}
                 />
               </View>
             );

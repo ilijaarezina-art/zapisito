@@ -83,6 +83,7 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { kori
         <View style={st.blok}>
           <Text style={st.podnaslov} accessibilityRole="header">Beleške</Text>
           {izbor('raspored', 'Prikaz', [['kartice', 'Kartice'], ['lista', 'Lista']])}
+          {izbor('grupisanje', 'Početni ekran', [['kategorije', 'Po kategorijama'], ['zajedno', 'Sve zajedno']])}
           {izbor('redosled', 'Redosled', [['pravljenje', 'Najnovije prvo'], ['izmena', 'Poslednje menjane'], ['naziv', 'Po nazivu']])}
           <Pressable
             accessibilityRole="switch" accessibilityState={{ checked: p.zavrseneNaKraj }} style={st.prekidac}

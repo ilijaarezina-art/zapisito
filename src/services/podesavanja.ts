@@ -15,6 +15,9 @@ export interface Podesavanja {
   tamna: string;
   velicina: 1 | 1.15 | 1.3;
   raspored: 'kartice' | 'lista';
+  grupisanje: 'kategorije' | 'zajedno';
+  /** Kategorije koje je korisnik skupio na početnom ekranu, odvojene zarezom. */
+  skupljene: string;
   redosled: Redosled;
   zavrseneNaKraj: boolean;
   /** Sekunde tišine posle kojih počinje nova stavka. */
@@ -30,12 +33,12 @@ export interface Podesavanja {
 }
 
 const POCETNA: Podesavanja = {
-  tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', redosled: 'pravljenje',
+  tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', grupisanje: 'kategorije', skupljene: '', redosled: 'pravljenje',
   zavrseneNaKraj: true, pauza: 3, tipSnimanja: 'beleska', jutro: 540, vece: 1200, ponudaSklonjena: 0,
   brojProba: POCETNO_PROBA
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
-  tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'],
+  tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'], grupisanje: ['kategorije', 'zajedno'],
   redosled: ['pravljenje', 'izmena', 'naziv'], pauza: [2, 3, 5], tipSnimanja: ['beleska', 'zapisnik', 'lista', 'nabavka', 'posao', 'zakazano']
 };
 const KLJUC = 'zapisito_podesavanja_v1';

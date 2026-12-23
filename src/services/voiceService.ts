@@ -20,6 +20,7 @@ function napraviWebMotor(): MotorGovora {
   let rec: any = null;
   return {
     ponavljaPrethodno: /Android/i.test(navigator.userAgent),
+    razmakMs: 0,
     async pokreni(d: DogadjajiMotora) {
       const Konstruktor = webKonstruktor();
       if (!Konstruktor) {
@@ -31,15 +32,16 @@ function napraviWebMotor(): MotorGovora {
       rec.continuous = true;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
-      let sledeci = 0; // prvi rezultat koji još nije potvrđen kao završni
+      const predati = new Set<number>(); // završni rezultati ne stižu uvek redom
       rec.onstart = d.pocetak;
       rec.onresult = (e: any) => {
         let privremeno = '';
-        for (let i = sledeci; i < e.results.length; i++) {
+        for (let i = 0; i < e.results.length; i++) {
+          if (predati.has(i)) continue;
           const t = e.results[i][0]?.transcript || '';
           if (e.results[i].isFinal) {
             d.rezultat(t, true);
-            sledeci = i + 1;
+            predati.add(i);
           } else {
             privremeno += ' ' + t;
           }
@@ -62,6 +64,8 @@ function napraviNativniMotor(): MotorGovora {
     pretplate = [];
   };
   return {
+    odbacujePrivremeno: true,
+    razmakMs: 50,
     async pokreni(d: DogadjajiMotora) {
       const dozvola = await Modul.requestPermissionsAsync();
       if (!dozvola?.granted) {
@@ -72,6 +76,7 @@ function napraviNativniMotor(): MotorGovora {
       pretplate = [
         Modul.addListener('start', d.pocetak),
         Modul.addListener('result', (e: any) => d.rezultat(e?.results?.[0]?.transcript || '', !!e?.isFinal)),
+        Modul.addListener('nomatch', () => d.rezultat('', true)),
         Modul.addListener('error', (e: any) => d.greska(e?.error || 'greska', e?.message)),
         Modul.addListener('end', d.kraj)
       ];

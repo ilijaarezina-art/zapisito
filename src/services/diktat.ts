@@ -17,6 +17,10 @@ export interface DogadjajiMotora {
 export interface MotorGovora {
   /** Pretraživači na Androidu u svakoj celini ponavljaju i prethodnu. */
   ponavljaPrethodno?: boolean;
+  /** Telefon ume posle pauze da počne privremeni tekst ispočetka, a da prethodni nikad ne potvrdi. */
+  odbacujePrivremeno?: boolean;
+  /** Razmak između dve sesije. Dok traje, ništa se ne čuje, pa treba da bude što kraći. */
+  razmakMs?: number;
   pokreni: (d: DogadjajiMotora) => Promise<void>;
   /** Završi i predaj poslednji rezultat. */
   stani: () => void;
@@ -59,22 +63,43 @@ const KOMANDA_NOVA_STAVKA = /(?:^|[\s,.;])(?:(?:nova|sledeća|sledeca)\s+stavka|
 
 const spoji = (a: string, b: string) => [a.trim(), b.trim()].filter(Boolean).join(' ');
 
+const reci = (t: string) => t.toLowerCase().split(/[\s,.;:!?]+/).filter(Boolean);
+
+/** Novi privremeni tekst nema ništa zajedničko sa starim: to je nova rečenica, a ne ispravka stare. */
+function novaRecenica(staro: string, novo: string): boolean {
+  const s = reci(staro), n = reci(novo);
+  return s.length >= 3 && n.length > 0 && n.length <= s.length / 2 && !/\d/.test(novo) && !n.some(r => s.includes(r));
+}
+
 export class SastavljacGovora {
   private stavke: string[] = [];
   private tekuca = '';
   private privremeno = '';
+  private odlozeno = ''; // izgovoreno koje motor nije potvrdio, a počeo je novu rečenicu
+  private sirovoPrivremeno = '';
   private poslednjaCelina = '';
   private preskociReci = 0;
   private ponavljaPrethodno: boolean;
 
-  constructor(ponavljaPrethodno = false) {
+  private odbacujePrivremeno: boolean;
+
+  constructor(ponavljaPrethodno = false, odbacujePrivremeno = false) {
     this.ponavljaPrethodno = ponavljaPrethodno;
+    this.odbacujePrivremeno = odbacujePrivremeno;
   }
 
   /** Vraća stavke koje su ovim rezultatom zaključene. */
   primi(sirovo: string, zavrsni: boolean): string[] {
     const ceo = uLatinicu(sirovo).trim();
     let tekst = ceo;
+
+    if (zavrsni && !ceo) {
+      // Prazan završni rezultat ne sme da obriše reči koje su već prikazane
+      const pre = this.sirovoPrivremeno;
+      const zakljucene = this.potvrdiPrivremeno();
+      this.poslednjaCelina = pre;
+      return zakljucene;
+    }
 
     if (this.ponavljaPrethodno && this.poslednjaCelina) {
       const pre = this.poslednjaCelina;
@@ -85,11 +110,20 @@ export class SastavljacGovora {
       tekst = tekst.split(/\s+/).slice(this.preskociReci).join(' ');
     }
 
+    if (this.odlozeno) {
+      const ima = reci(tekst);
+      if (reci(this.odlozeno).filter(r => ima.includes(r)).length * 2 > reci(this.odlozeno).length) this.odlozeno = '';
+    }
     if (!zavrsni) {
+      if (this.odbacujePrivremeno && novaRecenica(this.privremeno, tekst)) this.odlozeno = spoji(this.odlozeno, this.privremeno);
       this.privremeno = tekst;
+      this.sirovoPrivremeno = ceo;
       return [];
     }
+    tekst = spoji(this.odlozeno, tekst);
+    this.odlozeno = '';
     this.privremeno = '';
+    this.sirovoPrivremeno = '';
     this.preskociReci = 0;
     if (ceo) this.poslednjaCelina = ceo;
     return this.dodaj(tekst);
@@ -107,8 +141,10 @@ export class SastavljacGovora {
 
   /** Mikrofon se ugasio pre završnog rezultata: sačuvaj ono što je već viđeno. */
   potvrdiPrivremeno(): string[] {
-    const t = this.privremeno;
+    const t = spoji(this.odlozeno, this.privremeno);
+    this.odlozeno = '';
     this.privremeno = '';
+    this.sirovoPrivremeno = '';
     this.preskociReci = 0;
     this.poslednjaCelina = '';
     return t ? this.dodaj(t) : [];
@@ -127,17 +163,18 @@ export class SastavljacGovora {
     const redovi = tekst.split('\n');
     this.tekuca = redovi.pop() || '';
     this.stavke = redovi;
+    this.odlozeno = '';
     if (this.privremeno) {
       this.preskociReci += this.privremeno.split(/\s+/).length;
       this.privremeno = '';
     }
   }
 
-  get imaPrivremeno() { return !!this.privremeno; }
+  get imaPrivremeno() { return !!(this.privremeno || this.odlozeno); }
   get brojStavki() { return this.stavke.filter(s => s.trim()).length; }
 
   stanje(): StanjeDiktata {
-    const tekucaStavka = spoji(this.tekuca, this.privremeno);
+    const tekucaStavka = spoji(spoji(this.tekuca, this.odlozeno), this.privremeno);
     // Dok korisnik kuca, razmak na kraju reda mora da ostane
     const zaPrikaz = this.privremeno ? tekucaStavka : this.tekuca;
     return { tekst: [...this.stavke, zaPrikaz].join('\n'), tekucaStavka };
@@ -157,7 +194,7 @@ const PORUKE: Record<string, string> = {
 const MAX_BRZIH_PREKIDA = 6;
 const MAX_MREZNIH_GRESAKA = 3;
 const TISINA_ZA_GASENJE_MS = 60000;
-const CEKANJE_ZAVRSNOG_MS = 1500;
+const CEKANJE_ZAVRSNOG_MS = 3000;
 
 export class Diktat {
   private motor: MotorGovora;
@@ -180,7 +217,7 @@ export class Diktat {
   constructor(motor: MotorGovora, opcije: OpcijeDiktata) {
     this.motor = motor;
     this.o = opcije;
-    this.s = new SastavljacGovora(motor.ponavljaPrethodno);
+    this.s = new SastavljacGovora(motor.ponavljaPrethodno, motor.odbacujePrivremeno);
     if (opcije.pocetniTekst) this.s.postaviTekst(opcije.pocetniTekst);
   }
 
@@ -255,7 +292,7 @@ export class Diktat {
   }
 
   private naRezultat(tekst: string, zavrsni: boolean) {
-    if (!tekst.trim() && !zavrsni) return;
+    if (!tekst.trim() && !(zavrsni && this.s.imaPrivremeno)) return;
     this.biloRezultata = true;
     this.brziPrekidi = 0;
     this.mrezneGreske = 0;
@@ -313,7 +350,7 @@ export class Diktat {
     this.tRestart = setTimeout(() => {
       this.tRestart = null;
       if (this.aktivan) this.otvoriSesiju();
-    }, 200 + this.brziPrekidi * 300);
+    }, (this.motor.razmakMs ?? 200) + this.brziPrekidi * 300);
   }
 
   private odustani(kod: string, poruka: string) {

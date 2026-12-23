@@ -64,13 +64,16 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
     onPretplata();
   };
 
+  const [cujeSe, setCujeSe] = useState(false); // mikrofon je stvarno otvoren
   const pokreni = async () => {
     const dosad = tekstRef.current.trim();
     setIspravka(false);
     setPoruka('');
+    setCujeSe(false);
     setSnima(true);
     await VoiceService.diktiraj({
       pocetniTekst: dosad ? dosad + '\n' : '',
+      onPocetak: () => setCujeSe(true),
       onPromena: s => postavi(s.tekst),
       onGreska: (_kod, p) => { setSnima(false); setPoruka(p); },
       onKraj: () => setSnima(false)
@@ -169,7 +172,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani, onPretplat
         <DugmeSaNazivom ikona="zatvori" naziv="Odustani" onPress={odustani} />
         <View style={st.stanje} accessibilityLiveRegion="polite">
           <View style={[st.tacka, snima && { backgroundColor: B.snimanje }]} />
-          <Text style={st.stanjeTekst}>{snima ? 'Slušam' : 'Pauzirano'}</Text>
+          <Text style={st.stanjeTekst}>{snima ? (cujeSe ? 'Slušam' : 'Sačekajte...') : 'Pauzirano'}</Text>
           <Text style={st.vreme}>{vreme}</Text>
         </View>
         <DugmeSaNazivom ikona="olovka" naziv="Kucaj" opis="Ukucaj ili ispravi tekst" onPress={ispravi} aktivno={ispravka} />
