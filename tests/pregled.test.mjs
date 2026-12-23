@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { izdvoji, premesti, stavkeIzTeksta, sveOznake, uKolone, zaTrajnoBrisanje, citajBroj } from '../src/services/pregled.ts';
+import { izdvoji, poredjaj, premesti, stavkeIzTeksta, sveOznake, uKolone, zaTrajnoBrisanje, citajBroj } from '../src/services/pregled.ts';
 const b = (u, x = {}) => ({ uuid_lokalni: u, naslov: u, tip_zabelezke: 'beleska', ...x });
 const ids = l => l.map(x => x.uuid_lokalni).join();
 const sve = [b('a', { meta: { zakacena: true, oznake: ['Kuća'] } }), b('b', { stavke: [{ opis: 'Čelična šipka' }] }), b('c', { meta: { arhivirana: true } }),
@@ -31,4 +31,17 @@ test('sabloni se ne vide, podsetnici se izdvajaju', () => {
   const l = [b('s', { meta: { sablon: true, oznake: ['X'] } }), b('p', { meta: { podsetnik: { pre: 0 } } }), b('o')];
   assert.equal(ids(izdvoji(l, { prikaz: 'beleske' }).ostale), 'p,o'); assert.equal(ids(izdvoji(l, { prikaz: 'beleske', podsetnik: true }).ostale), 'p');
   assert.deepEqual(sveOznake(l), []);
+});
+
+test('redosled beleski', () => {
+  const l = [
+    b('1', { naslov: 'Žaba', kreirano_na_uredjaju: '2026-12-01T10:00:00Z', izmenjeno: '2026-12-20T10:00:00Z' }),
+    b('2', { naslov: 'Cvet', kreirano_na_uredjaju: '2026-12-03T10:00:00Z', izmenjeno: null }),
+    b('3', { naslov: '', kreirano_na_uredjaju: '2026-12-02T10:00:00Z' }),
+    b('4', { naslov: '', stavke: [{ opis: 'čaj' }], kreirano_na_uredjaju: '2026-11-01T10:00:00Z' })
+  ];
+  assert.equal(ids(poredjaj(l, 'pravljenje')), '2,3,1,4');
+  assert.equal(ids(poredjaj(l, 'izmena')), '1,2,3,4');
+  assert.equal(ids(poredjaj(l, 'naziv')), '2,4,1,3');
+  assert.equal(ids(l), '1,2,3,4'); // ulaz se ne menja
 });

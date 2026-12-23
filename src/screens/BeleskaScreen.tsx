@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrevlacivaLista from '../components/PrevlacivaLista';
+import { usePodesavanja } from '../services/podesavanja';
 import { postaviPodsetnik } from '../services/podsetnici';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { prazna } from '../services/sabloni';
@@ -12,7 +13,7 @@ import Ikona from '../ui/Ikona';
 import { PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
 import { akcijeDeljenja } from '../ui/akcijeBeleske';
-import { B, boja, SIRINA_TEKSTA } from '../ui/tema';
+import { B, boja, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 interface Props {
   /** null = nova, prazna beleška. */
@@ -144,7 +145,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   };
   const obrisi = (id: string, nazadNaPrethodnu = false) => {
     const l = stanje.current.stavke;
-    const otvorene = l.filter(s => !s.kupljeno);
+    const otvorene = zavrseneNaKraj ? l.filter(s => !s.kupljeno) : l;
     const pre = otvorene[otvorene.findIndex(s => s.id === id) - 1];
     if (nazadNaPrethodnu && !pre) return;
     promeni({ stavke: l.filter(s => s.id !== id) });
@@ -159,8 +160,9 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
   const dopuni = async () => onDopuni(await osiguraj());
 
   const kucice = nabavka || !!meta.kucice;
-  const otvorene = kucice ? stavke.filter(s => !s.kupljeno) : stavke;
-  const zavrsene = kucice ? stavke.filter(s => s.kupljeno) : [];
+  const { zavrseneNaKraj } = usePodesavanja();
+  const otvorene = kucice && zavrseneNaKraj ? stavke.filter(s => !s.kupljeno) : stavke;
+  const zavrsene = kucice && zavrseneNaKraj ? stavke.filter(s => s.kupljeno) : [];
   const c = boja(meta.boja);
   const podsetnik = opisPodsetnika({ meta } as LokalniPodsetnik);
 
@@ -171,7 +173,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
           accessibilityRole="checkbox" accessibilityState={{ checked: !!s.kupljeno }} accessibilityLabel={s.opis || 'Prazna stavka'}
           onPress={() => stikliraj(s.id)} style={st.kucicaDodir}
         >
-          <View style={[st.kucica, s.kupljeno && st.kucicaIma]}>{s.kupljeno && <Ikona naziv="kvaka" velicina={16} boja="#FFFFFF" />}</View>
+          <View style={[st.kucica, s.kupljeno && st.kucicaIma]}>{s.kupljeno && <Ikona naziv="kvaka" velicina={16} boja={B.naAkcentu} />}</View>
         </Pressable>
       )}
       <TextInput
@@ -184,7 +186,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
       {nabavka && (
         <TextInput
           style={st.kolicina} value={String(s.kolicina ?? '')} accessibilityLabel={`Količina: ${s.opis}`}
-          placeholder="Količina" placeholderTextColor="rgba(20,33,28,0.5)"
+          placeholder="Količina" placeholderTextColor={B.nagovestaj}
           onChangeText={kolicina => promeni({ stavke: stanje.current.stavke.map(x => (x.id === s.id ? { ...x, kolicina } : x)) })}
         />
       )}
@@ -207,7 +209,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
         <ScrollView style={{ flex: 1 }} scrollEnabled={!prevlaci} contentContainerStyle={st.sadrzaj} keyboardShouldPersistTaps="handled">
           <TextInput
             style={st.naslov} value={naslov} onChangeText={t => promeni({ naslov: t.replace(/\n/g, ' ') })} multiline scrollEnabled={false}
-            placeholder="Naslov" placeholderTextColor="rgba(20,33,28,0.45)" accessibilityLabel="Naslov"
+            placeholder="Naslov" placeholderTextColor={B.nagovestaj} accessibilityLabel="Naslov"
           />
           <PrevlacivaLista
             stavke={otvorene} kljuc={s => s.id} naziv={s => s.opis} red={red} onPrevlaci={setPrevlaci}
@@ -261,7 +263,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
           <DugmeIkona ikona="oznaka" naziv="Oznake" onPress={() => setPanel('oznake')} />
           <View style={{ flex: 1 }} />
           <Pressable accessibilityRole="button" onPress={dopuni} style={({ pressed }) => [st.dopuni, pressed && { opacity: 0.8 }]}>
-            <Ikona naziv="mikrofon" boja="#FFFFFF" />
+            <Ikona naziv="mikrofon" boja={B.naAkcentu} />
             <Text style={st.dopuniTekst}>Dopuni glasom</Text>
           </Pressable>
         </View>
@@ -293,7 +295,7 @@ export default function BeleskaScreen({ uuid, onNazad, onDopuni }: Props) {
 // Polje raste sa tekstom; na webu to radi field-sizing
 const bezOkvira = Platform.select({ web: { outlineStyle: 'none', fieldSizing: 'content', resize: 'none' } as any, default: {} });
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   ekran: { flex: 1 },
   vrh: { flexDirection: 'row', alignItems: 'center', padding: 8, gap: 2 },
   sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', paddingHorizontal: 8, paddingBottom: 32 },
@@ -313,12 +315,12 @@ const st = StyleSheet.create({
   zavrseneNaslov: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44, paddingHorizontal: 12 },
   link: { fontSize: 15, fontWeight: '600', color: B.akcenat },
   oznake: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, marginTop: 20 },
-  oznaka: { backgroundColor: 'rgba(20,33,28,0.07)', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
+  oznaka: { backgroundColor: B.oznaka, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   podsetnik: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', marginLeft: 12, marginTop: 20, minHeight: 36 },
   oznakaTekst: { fontSize: 14, fontWeight: '600', color: B.prigusen },
   datum: { fontSize: 13, color: B.prigusen, paddingHorizontal: 12, marginTop: 16 },
   dno: { borderTopWidth: 1, paddingTop: 10, paddingHorizontal: 12 },
   dnoRed: { flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
   dopuni: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 52, borderRadius: 26, paddingHorizontal: 22, backgroundColor: B.akcenat },
-  dopuniTekst: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' }
-});
+  dopuniTekst: { fontSize: 16, fontWeight: '700', color: B.naAkcentu }
+}));

@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  StyleSheet,
   Text,
   View,
   TextInput,
@@ -13,6 +12,7 @@ import {
 } from 'react-native';
 import { StorageService, KorisnikCache, LicencaCache } from '../services/storage';
 import { DEFAULT_API_URL } from '../services/sync';
+import { B, stilovi } from '../ui/tema';
 
 interface AuthScreenProps {
   onUspesanLogin: (korisnik: KorisnikCache) => void;
@@ -178,7 +178,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
           <TextInput
             style={styles.input}
             placeholder="npr. majstor_milan"
-            placeholderTextColor="#888"
+            placeholderTextColor={B.nagovestaj}
             autoCapitalize="none"
             value={korisnickoIme}
             onChangeText={setKorisnickoIme}
@@ -189,7 +189,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
             <TextInput
               style={styles.lozinkaInput}
               placeholder="Vaša lozinka"
-              placeholderTextColor="#888"
+              placeholderTextColor={B.nagovestaj}
               secureTextEntry={!prikaziLozinku}
               value={lozinka}
               onChangeText={setLozinka}
@@ -208,7 +208,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
               <TextInput
                 style={styles.input}
                 placeholder="Vaše ime"
-                placeholderTextColor="#888"
+                placeholderTextColor={B.nagovestaj}
                 value={ime}
                 onChangeText={setIme}
               />
@@ -217,7 +217,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
               <TextInput
                 style={styles.input}
                 placeholder="npr. petar@gmail.com"
-                placeholderTextColor="#888"
+                placeholderTextColor={B.nagovestaj}
                 autoCapitalize="none"
                 keyboardType="email-address"
                 value={email}
@@ -228,7 +228,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
               <TextInput
                 style={styles.input}
                 placeholder="npr. 0641234567 ili +3810641234567"
-                placeholderTextColor="#888"
+                placeholderTextColor={B.nagovestaj}
                 keyboardType="phone-pad"
                 value={brojTelefona}
                 onChangeText={setBrojTelefona}
@@ -242,7 +242,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
             disabled={ucitava}
           >
             {ucitava ? (
-              <ActivityIndicator color="#fff" />
+              <ActivityIndicator color={B.naAkcentu} />
             ) : (
               <Text style={styles.btnPrimarnoTekst}>
                 {jeRegistracija ? 'Registruj se' : 'Prijavi se'}
@@ -270,30 +270,30 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
+const styles = stilovi(() => ({
+  container: { flex: 1, backgroundColor: B.podloga },
   scroll: { padding: 24, justifyContent: 'center', minHeight: '100%' },
   headerBox: { alignItems: 'center', marginBottom: 24, maxWidth: 440, width: '100%', alignSelf: 'center' },
-  logo: { fontSize: 36, fontWeight: '900', color: '#059669', letterSpacing: 1 },
-  podnaslov: { fontSize: 15, color: '#475569', marginTop: 6, textAlign: 'center' },
+  logo: { fontSize: 36, fontWeight: '900', color: B.akcenat, letterSpacing: 1 },
+  podnaslov: { fontSize: 15, color: B.prigusen, marginTop: 6, textAlign: 'center' },
   badgeOffline: {
-    backgroundColor: '#ECFDF5',
-    color: '#059669',
+    backgroundColor: B.akcenatSvetli,
+    color: B.akcenat,
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: B.linija,
     fontSize: 12,
     fontWeight: '700',
     marginTop: 10
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: B.povrsina,
     padding: 24,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: B.linija,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.06,
@@ -303,21 +303,21 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'center'
   },
-  cardTitle: { fontSize: 20, fontWeight: '800', color: '#0F172A', marginBottom: 16 },
+  cardTitle: { fontSize: 20, fontWeight: '800', color: B.tekst, marginBottom: 16 },
   statusBanner: {
     padding: 12,
     borderRadius: 8,
     marginBottom: 16
   },
   statusUspeh: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: B.akcenatSvetli,
     borderWidth: 1,
-    borderColor: '#10B981'
+    borderColor: B.akcenat
   },
   statusGreska: {
-    backgroundColor: '#FEF2F2',
+    backgroundColor: B.opasnoSvetli,
     borderWidth: 1,
-    borderColor: '#EF4444'
+    borderColor: B.opasno
   },
   statusTekst: {
     fontSize: 14,
@@ -325,35 +325,35 @@ const styles = StyleSheet.create({
     textAlign: 'center'
   },
   statusTekstUspeh: {
-    color: '#065F46'
+    color: B.akcenat
   },
   statusTekstGreska: {
-    color: '#991B1B'
+    color: B.opasno
   },
-  label: { fontSize: 13, color: '#334155', marginBottom: 6, fontWeight: '600' },
+  label: { fontSize: 13, color: B.tekst, marginBottom: 6, fontWeight: '600' },
   input: {
-    backgroundColor: '#F8FAFC',
-    color: '#0F172A',
+    backgroundColor: B.podloga,
+    color: B.tekst,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: 10,
     fontSize: 15,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#CBD5E1'
+    borderColor: B.linija
   },
   lozinkaKontejner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: B.podloga,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: B.linija,
     marginBottom: 14
   },
   lozinkaInput: {
     flex: 1,
-    color: '#0F172A',
+    color: B.tekst,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15
@@ -367,16 +367,16 @@ const styles = StyleSheet.create({
   btnOkoTekst: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#047857'
+    color: B.akcenat
   },
   btnPrimarno: {
-    backgroundColor: '#059669',
+    backgroundColor: B.akcenat,
     paddingVertical: 14,
     borderRadius: 10,
     alignItems: 'center',
     marginTop: 8
   },
-  btnPrimarnoTekst: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  btnPrimarnoTekst: { color: B.naAkcentu, fontSize: 16, fontWeight: '800' },
   btnPrebaci: { marginTop: 16, alignItems: 'center' },
-  btnPrebaciTekst: { color: '#2563EB', fontSize: 13, fontWeight: '600' }
-});
+  btnPrebaciTekst: { color: B.akcenat, fontSize: 13, fontWeight: '600' }
+}));

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { StorageService } from '../services/storage';
 import { DEFAULT_API_URL } from '../services/sync';
+import { B, stilovi } from '../ui/tema';
 
 interface KorisnikAdminData {
   id: number;
@@ -218,7 +219,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
       </View>
 
       {ucitava ? (
-        <ActivityIndicator size="large" color="#10B981" style={{ marginTop: 40 }} />
+        <ActivityIndicator size="large" color={B.akcenat} style={{ marginTop: 40 }} />
       ) : (
         <FlatList
           data={korisnici}
@@ -230,7 +231,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                 setOsvezava(true);
                 ucitajKorisnike();
               }}
-              tintColor="#10B981"
+              tintColor={B.akcenat}
             />
           }
           contentContainerStyle={{ padding: 16, width: '100%', maxWidth: 760, alignSelf: 'center' }}
@@ -252,7 +253,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                   </View>
                   <View style={{ flexDirection: 'row', gap: 6 }}>
                     {jeBlokiran && (
-                      <View style={[styles.statusBadge, { backgroundColor: '#7F1D1D', borderColor: '#EF4444', borderWidth: 1 }]}>
+                      <View style={[styles.statusBadge, { backgroundColor: '#7F1D1D', borderColor: B.opasno, borderWidth: 1 }]}>
                         <Text style={styles.statusBadgeTekst}>Blokiran</Text>
                       </View>
                     )}
@@ -271,10 +272,10 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
 
                 <View style={styles.infoRow}>
                   <Text style={styles.infoTekst}>
-                    Iskorišćeno besplatnih: <Text style={{ color: '#fff' }}>{item.besplatni_unosi_iskorisceno}/10</Text>
+                    Iskorišćeno besplatnih: <Text style={{ color: B.tekst }}>{item.besplatni_unosi_iskorisceno}/10</Text>
                   </Text>
                   <Text style={styles.infoTekst}>
-                    Ukupno unosa u bazi: <Text style={{ color: '#fff' }}>{item.ukupno_podsetnika}</Text>
+                    Ukupno unosa u bazi: <Text style={{ color: B.tekst }}>{item.ukupno_podsetnika}</Text>
                   </Text>
                 </View>
 
@@ -329,7 +330,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                 <View>
                   <Text style={styles.kalendarNaslov}>Podešavanje licence</Text>
                   <Text style={styles.kalendarKorisnik}>
-                    Korisnik: <Text style={{ color: '#10B981', fontWeight: 'bold' }}>{izabraniKorisnik?.korisnicko_ime}</Text>
+                    Korisnik: <Text style={{ color: B.akcenat, fontWeight: 'bold' }}>{izabraniKorisnik?.korisnicko_ime}</Text>
                   </Text>
                 </View>
                 <TouchableOpacity onPress={() => setKalendarOtvoren(false)}>
@@ -422,7 +423,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
               disabled={saljeZahtev}
             >
               {saljeZahtev ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={B.naAkcentu} />
               ) : (
                 <Text style={styles.btnPotvrdiDatumTekst}>Sačuvaj licencu</Text>
               )}
@@ -434,20 +435,20 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F8FAFC' },
-  header: { padding: 18, borderBottomWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#FFFFFF', width: '100%', maxWidth: 760, alignSelf: 'center' },
+const styles = stilovi(() => ({
+  container: { flex: 1, backgroundColor: B.podloga },
+  header: { padding: 18, borderBottomWidth: 1, borderColor: B.linija, backgroundColor: B.povrsina, width: '100%', maxWidth: 760, alignSelf: 'center' },
   btnNazad: { marginBottom: 10 },
-  btnNazadTekst: { color: '#2563EB', fontSize: 14, fontWeight: '600' },
-  naslov: { fontSize: 22, fontWeight: '800', color: '#059669' },
-  podnaslov: { fontSize: 13, color: '#64748B', marginTop: 2 },
+  btnNazadTekst: { color: B.akcenat, fontSize: 14, fontWeight: '600' },
+  naslov: { fontSize: 22, fontWeight: '800', color: B.akcenat },
+  podnaslov: { fontSize: 13, color: B.prigusen, marginTop: 2 },
   userCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: B.povrsina,
     padding: 16,
     borderRadius: 14,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: B.linija,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
@@ -455,29 +456,29 @@ const styles = StyleSheet.create({
     elevation: 2
   },
   userCardBlokiran: {
-    borderColor: '#FCA5A5',
+    borderColor: B.opasno,
     borderWidth: 1.5,
-    backgroundColor: '#FEF2F2'
+    backgroundColor: B.opasnoSvetli
   },
   userHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  userName: { fontSize: 17, fontWeight: '700', color: '#0F172A' },
-  userRole: { fontSize: 12, color: '#64748B', marginTop: 2 },
+  userName: { fontSize: 17, fontWeight: '700', color: B.tekst },
+  userRole: { fontSize: 12, color: B.prigusen, marginTop: 2 },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
   statusBadgeTekst: { fontSize: 11, fontWeight: '800', color: '#FFFFFF' },
   infoRow: { marginTop: 10, flexDirection: 'row', justifyContent: 'space-between' },
-  infoTekst: { fontSize: 13, color: '#64748B' },
+  infoTekst: { fontSize: 13, color: B.prigusen },
   datumRow: { marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  datumLabel: { fontSize: 12, color: '#64748B' },
-  datumVrednost: { fontSize: 14, color: '#059669', fontWeight: '800' },
+  datumLabel: { fontSize: 12, color: B.prigusen },
+  datumVrednost: { fontSize: 14, color: B.akcenat, fontWeight: '800' },
   akcijeRow: { flexDirection: 'row', marginTop: 14, gap: 10 },
   btnKalendar: {
     flex: 2,
-    backgroundColor: '#059669',
+    backgroundColor: B.akcenat,
     paddingVertical: 11,
     borderRadius: 10,
     alignItems: 'center'
   },
-  btnKalendarTekst: { color: '#FFFFFF', fontWeight: '800', fontSize: 13 },
+  btnKalendarTekst: { color: B.naAkcentu, fontWeight: '800', fontSize: 13 },
   btnBlokiraj: {
     flex: 1,
     paddingVertical: 11,
@@ -487,31 +488,31 @@ const styles = StyleSheet.create({
   btnBlokirajTekst: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
 
   // Stilovi za Kalendar Modal
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.6)', justifyContent: 'center', padding: 20 },
-  kalendarKontejner: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, borderWidth: 1, borderColor: '#E2E8F0', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 12, elevation: 6 },
+  modalOverlay: { flex: 1, backgroundColor: B.zastor, justifyContent: 'center', padding: 20 },
+  kalendarKontejner: { backgroundColor: B.povrsina, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: B.linija, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 12, elevation: 6 },
   kalendarHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 },
-  kalendarNaslov: { color: '#0F172A', fontSize: 18, fontWeight: '800' },
-  kalendarKorisnik: { color: '#64748B', fontSize: 13, marginTop: 2 },
-  modalZatvori: { color: '#64748B', fontSize: 22, fontWeight: 'bold' },
-  brziNaslov: { color: '#475569', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 6 },
+  kalendarNaslov: { color: B.tekst, fontSize: 18, fontWeight: '800' },
+  kalendarKorisnik: { color: B.prigusen, fontSize: 13, marginTop: 2 },
+  modalZatvori: { color: B.prigusen, fontSize: 22, fontWeight: 'bold' },
+  brziNaslov: { color: B.prigusen, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 6 },
   brziDugmadRow: { flexDirection: 'row', gap: 6, marginBottom: 16 },
-  btnBrzi: { flex: 1, backgroundColor: '#EFF6FF', paddingVertical: 7, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: '#DBEAFE' },
-  btnBrziTekst: { color: '#1D4ED8', fontSize: 11, fontWeight: '700' },
+  btnBrzi: { flex: 1, backgroundColor: B.akcenatSvetli, paddingVertical: 7, borderRadius: 8, alignItems: 'center', borderWidth: 1, borderColor: B.linija },
+  btnBrziTekst: { color: B.akcenat, fontSize: 11, fontWeight: '700' },
   mesecNavigator: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  navStrelica: { backgroundColor: '#F1F5F9', width: 34, height: 34, borderRadius: 8, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: '#E2E8F0' },
-  navStrelicaTekst: { color: '#059669', fontSize: 14, fontWeight: 'bold' },
-  mesecGodinaTekst: { color: '#0F172A', fontSize: 16, fontWeight: '800' },
+  navStrelica: { backgroundColor: B.podloga, width: 34, height: 34, borderRadius: 8, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: B.linija },
+  navStrelicaTekst: { color: B.akcenat, fontSize: 14, fontWeight: 'bold' },
+  mesecGodinaTekst: { color: B.tekst, fontSize: 16, fontWeight: '800' },
   daniNedeljeRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 8 },
-  danNedeljeTekst: { color: '#64748B', fontSize: 12, fontWeight: '700', width: 36, textAlign: 'center' },
+  danNedeljeTekst: { color: B.prigusen, fontSize: 12, fontWeight: '700', width: 36, textAlign: 'center' },
   matricaDana: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around' },
   praznaCelija: { width: 36, height: 36, margin: 2 },
-  danCelija: { width: 36, height: 36, margin: 2, borderRadius: 18, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#F1F5F9' },
-  danCelijaIzabrana: { backgroundColor: '#059669', borderColor: '#059669' },
-  danTekst: { color: '#334155', fontSize: 13, fontWeight: '600' },
-  danTekstIzabran: { color: '#FFFFFF', fontWeight: '900' },
-  izabranPrikazBox: { backgroundColor: '#ECFDF5', padding: 12, borderRadius: 10, marginTop: 16, alignItems: 'center', borderWidth: 1, borderColor: '#A7F3D0' },
-  izabranPrikazLabel: { color: '#047857', fontSize: 11, fontWeight: '600' },
-  izabranPrikazDatum: { color: '#065F46', fontSize: 15, fontWeight: '900', marginTop: 2 },
-  btnPotvrdiDatum: { backgroundColor: '#059669', paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginTop: 14 },
-  btnPotvrdiDatumTekst: { color: '#FFFFFF', fontSize: 15, fontWeight: '900', letterSpacing: 0.5 }
-});
+  danCelija: { width: 36, height: 36, margin: 2, borderRadius: 18, justifyContent: 'center', alignItems: 'center', backgroundColor: B.podloga, borderWidth: 1, borderColor: B.linija },
+  danCelijaIzabrana: { backgroundColor: B.akcenat, borderColor: B.akcenat },
+  danTekst: { color: B.tekst, fontSize: 13, fontWeight: '600' },
+  danTekstIzabran: { color: B.naAkcentu, fontWeight: '900' },
+  izabranPrikazBox: { backgroundColor: B.akcenatSvetli, padding: 12, borderRadius: 10, marginTop: 16, alignItems: 'center', borderWidth: 1, borderColor: B.linija },
+  izabranPrikazLabel: { color: B.akcenat, fontSize: 11, fontWeight: '600' },
+  izabranPrikazDatum: { color: B.akcenat, fontSize: 15, fontWeight: '900', marginTop: 2 },
+  btnPotvrdiDatum: { backgroundColor: B.akcenat, paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginTop: 14 },
+  btnPotvrdiDatumTekst: { color: B.naAkcentu, fontSize: 15, fontWeight: '900', letterSpacing: 0.5 }
+}));

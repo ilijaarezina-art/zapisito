@@ -1,10 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Osnova, osnovaOd, UGRADJENI } from '../services/sabloni';
 import type { LokalniPodsetnik } from '../services/storage';
 import { DugmeIkona } from './Dugmad';
 import { Panel } from './Panel';
-import { B } from './tema';
+import { B, stilovi } from './tema';
 
 export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZatvori }: {
   moji: LokalniPodsetnik[];
@@ -34,10 +34,10 @@ export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZa
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   red: { flexDirection: 'row', alignItems: 'center' },
   dodir: { flex: 1, minWidth: 0, minHeight: 56, justifyContent: 'center', paddingVertical: 6 },
   naziv: { fontSize: 16, fontWeight: '600', color: B.tekst },
   opis: { fontSize: 14, lineHeight: 20, color: B.prigusen },
   odeljak: { fontSize: 14, fontWeight: '600', color: B.prigusen, marginTop: 16, marginBottom: 6 }
-});
+}));

@@ -109,8 +109,11 @@ const BR = `\\d{1,3}|${Object.keys(BROJEVI).join('|')}`;
 const broj = (t: string) => BROJEVI[t] ?? parseInt(t, 10);
 const DAN_U_NEDELJI = [/\bnedelj[aeu]\b/, /\bponedelj(?:ak|ka|kom)\b/, /\butor(?:ak|ka|kom)\b/, /\bsred(?:a|u|e|om)\b/, /\bcetvrt(?:ak|ka|kom)\b/, /\bpet(?:ak|ka|kom)\b/, /\bsubot[aeu]\b/];
 
+/** Vreme kad je rečeno samo "ujutru" ili "uveče", u minutima od ponoći. */
+export interface DelovDana { jutro: number; vece: number; }
+
 /** Vreme iz izgovorenog teksta. Vraća null ako nije traženo podsećanje ili vreme nije jasno. */
-export function prepoznajPodsetnik(tekst: string, sada = new Date()): Podsetnik | null {
+export function prepoznajPodsetnik(tekst: string, sada = new Date(), dan: DelovDana = { jutro: 540, vece: 1200 }): Podsetnik | null {
   const sve = tekst.toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const pocetak = sve.search(/\bpodset/);
   if (pocetak < 0) return null;
@@ -140,19 +143,23 @@ export function prepoznajPodsetnik(tekst: string, sada = new Date()): Podsetnik 
 
   const vece = /\b(?:uvece|veceras|vece|veceri|popodne)\b/.test(t);
   let sat: number | null = null;
+  let uzmiPodrazumevano = false;
   let minut = 0;
+  const uzmi = (minuta: number) => { sat = Math.floor(minuta / 60); minut = minuta % 60; };
   const m = ostatak.match(new RegExp(`\\bu (pola )?(${BR})(?:(?::|\\.| i )(\\d{2}))?\\b(?! (?:dan|kom|kil|metr))`));
   if (m && broj(m[2]) < 24 && +(m[3] || 0) < 60) {
     sat = broj(m[2]);
     minut = +(m[3] || 0);
     if (m[1]) { sat = (sat + 23) % 24; minut = 30; }
     if (vece && sat < 12) sat += 12;
-  } else if (/\b(?:ujutru|ujutro|jutro|jutra)\b/.test(t)) sat = 9;
+  } else if (/\b(?:ujutru|ujutro|jutro|jutra)\b/.test(t)) uzmi(dan.jutro);
   else if (/\bpopodne\b/.test(t)) sat = 17;
-  else if (vece) sat = 20;
+  else if (vece) uzmi(dan.vece);
+  else uzmiPodrazumevano = true;
 
   const d = new Date(sada);
   const danUNedelji = DAN_U_NEDELJI.findIndex(r => r.test(ostatak));
+  if (uzmiPodrazumevano && (ponavljanje !== 'ne' || danUNedelji >= 0 || /\b(?:preko)?sutra\b/.test(t))) uzmi(dan.jutro);
   const postavi = () => d.setHours(sat ?? 9, minut, 0, 0);
   if (/\bprekosutra\b/.test(t)) { d.setDate(d.getDate() + 2); postavi(); }
   else if (/\bsutra\b/.test(t)) { d.setDate(d.getDate() + 1); postavi(); }

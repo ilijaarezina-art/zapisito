@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { Linking, Platform, StyleSheet, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { posaljiPoruku } from '../services/deljenje';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
+import { podesavanja } from '../services/podesavanja';
 import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme } from '../ui/Dugmad';
+import { B, stilovi } from '../ui/tema';
 
 const DANI = ['Danas', 'Sutra', 'Prekosutra'];
 
@@ -49,8 +51,8 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
       <Polje naziv="Ime i prezime" value={p.klijent_ime} onChangeText={klijent_ime => promeni({ klijent_ime })} />
       <View style={st.grupa}>
         <View style={st.red}>
-          <BiracVremena naziv="Datum" vrsta="date" style={{ flex: 3, minWidth: 0 }} vrednost={termin} onPromena={naTermin} />
-          <BiracVremena naziv="Vreme" vrsta="time" style={{ flex: 2, minWidth: 0 }} vrednost={termin} onPromena={naTermin} />
+          <BiracVremena naziv="Datum" vrsta="date" style={{ flexGrow: 3, flexBasis: 140 * podesavanja().velicina }} vrednost={termin} onPromena={naTermin} />
+          <BiracVremena naziv="Vreme" vrsta="time" style={{ flexGrow: 2, flexBasis: 130 * podesavanja().velicina }} vrednost={termin} onPromena={naTermin} />
         </View>
         <View style={st.cipovi}>
           {DANI.map((d, i) => <Cip key={d} tekst={d} aktivan={termin?.toDateString() === zaDana(i).toDateString()} onPress={() => naTermin(zaDana(i))} />)}
@@ -71,9 +73,9 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik }: Obraza
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   obrazac: { gap: 22 },
   grupa: { gap: 10 },
-  red: { flexDirection: 'row', gap: 12 },
+  red: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   cipovi: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }
-});
+}));

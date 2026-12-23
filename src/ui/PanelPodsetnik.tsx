@@ -1,24 +1,28 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Obavestenja } from '../services/obavestenja';
+import { podesavanja } from '../services/podesavanja';
 import { opisVremena, Podsetnik, Ponavljanje, PONAVLJANJA } from '../services/podsetnikLogika';
 import BiracVremena from './BiracVremena';
 import { Cip, Dugme } from './Dugmad';
 import { Panel } from './Panel';
-import { B } from './tema';
+import { B, stilovi } from './tema';
 
 const PRE = [
   { pre: 0, naziv: 'U vreme termina' }, { pre: 30, naziv: 'Pola sata ranije' },
   { pre: 60, naziv: 'Sat ranije' }, { pre: 1440, naziv: 'Dan ranije' }
 ];
 
+const sat = (m: number) => `${Math.floor(m / 60)}${m % 60 ? `:${String(m % 60).padStart(2, '0')}` : ''}`;
+
 function brzi(sada: Date): { naziv: string; kada: Date }[] {
-  const d = (dana: number, sat: number) => new Date(sada.getFullYear(), sada.getMonth(), sada.getDate() + dana, sat);
+  const { jutro, vece } = podesavanja();
+  const d = (dana: number, minuta: number) => new Date(sada.getFullYear(), sada.getMonth(), sada.getDate() + dana, 0, minuta);
   const doPonedeljka = ((8 - sada.getDay()) % 7) || 7;
   return [
-    ...(sada.getHours() < 20 ? [{ naziv: 'Večeras u 20', kada: d(0, 20) }] : []),
-    { naziv: 'Sutra u 9', kada: d(1, 9) },
-    ...(doPonedeljka > 1 ? [{ naziv: 'U ponedeljak u 9', kada: d(doPonedeljka, 9) }] : [])
+    ...(sada < d(0, vece) ? [{ naziv: `Večeras u ${sat(vece)}`, kada: d(0, vece) }] : []),
+    { naziv: `Sutra u ${sat(jutro)}`, kada: d(1, jutro) },
+    ...(doPonedeljka > 1 ? [{ naziv: `U ponedeljak u ${sat(jutro)}`, kada: d(doPonedeljka, jutro) }] : [])
   ];
 }
 
@@ -55,8 +59,8 @@ export default function PanelPodsetnik({ podsetnik, termin, onSacuvaj, onZatvori
             : brzi(sada).map(b => <Cip key={b.naziv} tekst={b.naziv} aktivan={kada?.getTime() === b.kada.getTime()} onPress={() => izaberi(b.kada)} />)}
         </View>
         <View style={st.red}>
-          <BiracVremena naziv="Datum" vrsta="date" vrednost={vreme} onPromena={izaberi} style={{ flex: 3, minWidth: 0 }} />
-          <BiracVremena naziv="Vreme" vrsta="time" vrednost={vreme} onPromena={izaberi} style={{ flex: 2, minWidth: 0 }} />
+          <BiracVremena naziv="Datum" vrsta="date" vrednost={vreme} onPromena={izaberi} style={st.datum} />
+          <BiracVremena naziv="Vreme" vrsta="time" vrednost={vreme} onPromena={izaberi} style={st.vreme} />
         </View>
         {!poTerminu && (
           <View style={st.cipovi}>
@@ -73,10 +77,13 @@ export default function PanelPodsetnik({ podsetnik, termin, onSacuvaj, onZatvori
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   sve: { gap: 16, paddingVertical: 8 },
   cipovi: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  red: { flexDirection: 'row', gap: 12 },
+  red: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  // Kod najvećeg teksta vreme prelazi u novi red umesto da se seče
+  datum: { flexGrow: 3, flexBasis: 140 * podesavanja().velicina },
+  vreme: { flexGrow: 2, flexBasis: 130 * podesavanja().velicina },
   tekst: { fontSize: 15, lineHeight: 21, color: B.prigusen },
   greska: { fontSize: 15, color: B.opasno }
-});
+}));

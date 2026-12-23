@@ -565,7 +565,7 @@ switch ($action) {
         }
 
         // Dvosmerna sinhronizacija: vrati sve podsetnike ovog korisnika sa servera
-        $stmtSvi = $pdo->prepare("SELECT * FROM podsetnici WHERE korisnik_id = ? ORDER BY kreirano_na_uredjaju DESC");
+        $stmtSvi = $pdo->prepare("SELECT *, UNIX_TIMESTAMP(sinhronizovano_u) AS izmenjeno_unix FROM podsetnici WHERE korisnik_id = ? ORDER BY kreirano_na_uredjaju DESC");
         $stmtSvi->execute([$userId]);
         $sviRedovi = $stmtSvi->fetchAll(PDO::FETCH_ASSOC);
 
@@ -634,6 +634,7 @@ switch ($action) {
                 "stavke" => $stavkeDecoded,
                 "meta" => !empty($red['meta']) ? json_decode($red['meta']) : null,
                 "je_zavrseno" => !empty($red['je_zavrseno']),
+                "izmenjeno" => !empty($red['izmenjeno_unix']) ? gmdate('Y-m-d\TH:i:s\Z', (int)$red['izmenjeno_unix']) : null,
                 "kreirano_na_uredjaju" => $red['kreirano_na_uredjaju'] ? date('c', strtotime($red['kreirano_na_uredjaju'])) : date('c'),
                 "is_synced" => true
             ];

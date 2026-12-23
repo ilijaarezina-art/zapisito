@@ -1,12 +1,13 @@
 import React, { useEffect, useRef } from 'react';
-import { View, StyleSheet, Animated } from 'react-native';
+import { View, Animated } from 'react-native';
+import { B, stilovi } from '../ui/tema';
 
 interface VoiceWaveformProps {
   aktivan: boolean;
   boja?: string;
 }
 
-export default function VoiceWaveform({ aktivan, boja = '#10B981' }: VoiceWaveformProps) {
+export default function VoiceWaveform({ aktivan, boja = B.akcenat }: VoiceWaveformProps) {
   const anim1 = useRef(new Animated.Value(10)).current;
   const anim2 = useRef(new Animated.Value(18)).current;
   const anim3 = useRef(new Animated.Value(28)).current;
@@ -78,7 +79,7 @@ export default function VoiceWaveform({ aktivan, boja = '#10B981' }: VoiceWavefo
   );
 }
 
-const styles = StyleSheet.create({
+const styles = stilovi(() => ({
   kontejner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -91,4 +92,4 @@ const styles = StyleSheet.create({
     width: 4,
     borderRadius: 3
   }
-});
+}));

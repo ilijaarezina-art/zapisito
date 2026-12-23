@@ -1,16 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import VoiceWaveform from '../components/VoiceWaveform';
 import { parsirajTekst } from '../services/parser';
+import { podesavanja } from '../services/podesavanja';
 import { postaviPodsetnik } from '../services/podsetnici';
 import { prepoznajPodsetnik } from '../services/podsetnikLogika';
 import { Nacrt, StorageService, TipBeleske } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
-import { B, potvrdi, SIRINA_TEKSTA, TIPOVI } from '../ui/tema';
+import { B, pauzaRecima, potvrdi, SIRINA_TEKSTA, TIPOVI, stilovi } from '../ui/tema';
 
 interface Props {
   /** Nedovršen unos koji se nastavlja, ili dopuna postojeće beleške. */
@@ -24,7 +25,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
   const dopunaZa = nacrt?.dopunaZa;
   const vracen = !!nacrt?.tekst.trim();
   const [tekst, setTekst] = useState(nacrt?.tekst || '');
-  const [tip, setTip] = useState<TipBeleske>(nacrt?.tip || 'beleska');
+  const [tip, setTip] = useState<TipBeleske>(nacrt?.tip || podesavanja().tipSnimanja);
   const [snima, setSnima] = useState(false);
   const [ispravka, setIspravka] = useState(false);
   const [sekunde, setSekunde] = useState(0);
@@ -102,7 +103,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
       gotovoRef.current = true;
       await StorageService.obrisiNacrt();
       // "Podseti me sutra u 10" odmah postavlja podsetnik, a već postavljen se ne dira
-      const podsetnik = prepoznajPodsetnik(t);
+      const podsetnik = prepoznajPodsetnik(t, new Date(), podesavanja());
       if (podsetnik && !(await StorageService.getPodsetnik(uuid))?.meta?.podsetnik) await postaviPodsetnik(uuid, podsetnik);
       onGotovo(uuid, konacniTip);
     } catch (e: any) {
@@ -163,7 +164,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
           onContentSizeChange={() => skrol.current?.scrollToEnd({ animated: true })}
         >
           {!tekst.trim() ? (
-            <Text style={st.uvod}>{dopunaZa ? 'Recite šta treba da dodam u belešku.' : TIPOVI.find(t => t.tip === tip)!.opis}</Text>
+            <Text style={st.uvod}>{dopunaZa ? 'Recite šta treba da dodam u belešku.' : `${TIPOVI.find(t => t.tip === tip)!.opis}${tip === 'beleska' ? ` Pauza od ${pauzaRecima()} započinje novu stavku.` : ''}`}</Text>
           ) : redovi.map((r, i) => {
             const tekuci = i === redovi.length - 1;
             if (!r.trim() && !tekuci) return null;
@@ -192,7 +193,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
             onPress={() => (snima ? VoiceService.zaustavi() : pokreni())}
             style={({ pressed }) => [st.glavno, !snima && { backgroundColor: B.akcenat }, pressed && { opacity: 0.8 }]}
           >
-            <Ikona naziv={snima ? 'pauza' : 'mikrofon'} boja="#FFFFFF" velicina={32} />
+            <Ikona naziv={snima ? 'pauza' : 'mikrofon'} boja={snima ? '#FFFFFF' : B.naAkcentu} velicina={32} />
           </Pressable>
           <View style={st.strana}>
             <Dugme tekst={cuva ? 'Čuva se' : 'Gotovo'} onPress={zavrsi} onemoguceno={cuva || !tekst.trim()} style={{ paddingHorizontal: 14 }} />
@@ -203,7 +204,7 @@ export default function SnimanjeScreen({ nacrt, onGotovo, onOdustani }: Props) {
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   ekran: { flex: 1, backgroundColor: B.povrsina },
   vrh: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 8 },
   stanje: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -212,7 +213,7 @@ const st = StyleSheet.create({
   vreme: { fontSize: 16, color: B.prigusen, fontVariant: ['tabular-nums'] },
   tipovi: { flexGrow: 0 },
   tipoviRed: { gap: 8, paddingHorizontal: 16, paddingVertical: 8, flexGrow: 1, justifyContent: 'center' },
-  poruka: { fontSize: 15, lineHeight: 21, color: B.tekst, backgroundColor: '#FFF1BF', borderRadius: 12, padding: 12, marginHorizontal: 16, marginTop: 8, maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
+  poruka: { fontSize: 15, lineHeight: 21, color: B.tekst, backgroundColor: B.upozorenje, borderRadius: 12, padding: 12, marginHorizontal: 16, marginTop: 8, maxWidth: SIRINA_TEKSTA, alignSelf: 'center' },
   sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', padding: 20, paddingTop: 24, gap: 14 },
   uvod: { fontSize: 24, lineHeight: 33, color: B.prigusen },
   red: { flexDirection: 'row', gap: 14 },
@@ -226,4 +227,4 @@ const st = StyleSheet.create({
   sporednoTekst: { fontSize: 13, fontWeight: '600', color: B.tekst },
   glavno: { width: 76, height: 76, borderRadius: 38, backgroundColor: B.snimanje, alignItems: 'center', justifyContent: 'center' },
   strana: { width: 104 }
-});
+}));

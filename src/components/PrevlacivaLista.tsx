@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Animated, PanResponder, Platform, StyleSheet, View } from 'react-native';
+import { Animated, PanResponder, Platform, View } from 'react-native';
 import { premesti } from '../services/pregled';
 import Ikona from '../ui/Ikona';
-import { B } from '../ui/tema';
+import { B, stilovi } from '../ui/tema';
 
 interface Props<T> {
   stavke: T[];
@@ -121,8 +121,8 @@ export default function PrevlacivaLista<T>({ stavke, kljuc, naziv, red, onRedosl
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   red: { flexDirection: 'row', alignItems: 'flex-start' },
-  podignut: { zIndex: 10, elevation: 4, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.92)' },
+  podignut: { zIndex: 10, elevation: 4, borderRadius: 10, backgroundColor: B.podignuto },
   rucka: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center', ...Platform.select({ web: { cursor: 'grab', touchAction: 'none', userSelect: 'none' } as any, default: {} }) }
-});
+}));

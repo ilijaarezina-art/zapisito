@@ -58,3 +58,16 @@ test('podseti me, izgovoreno', () => {
   e('Kupi hleb\nPodseti me u nedelju ujutru', D(2026, 11, 27, 9));
   for (const t of ['kupiti hleb sutra u 10', 'podseti me da kupim hleb', 'podseti me danas u 10', 'Podsetnik za sednicu']) assert.equal(g(t), null, t);
 });
+
+test('izabrano vreme za jutro i vece', () => {
+  const s = D(2026, 11, 23, 13), dan = { jutro: 7 * 60 + 30, vece: 21 * 60 + 15 };
+  const t = x => { const p = prepoznajPodsetnik(x, s, dan); return p && D(p.kada); };
+  isto(t('podseti me sutra ujutru'), D(2026, 11, 24, 7, 30));
+  isto(t('podseti me sutra'), D(2026, 11, 24, 7, 30));
+  isto(t('podseti me u petak'), D(2026, 11, 25, 7, 30));
+  isto(t('podseti me večeras'), D(2026, 11, 23, 21, 15));
+  isto(t('podseti me svaki dan'), D(2026, 11, 24, 7, 30));
+  isto(t('podseti me sutra uveče u 8'), D(2026, 11, 24, 20)); // izgovoreni sat je jaci
+  isto(t('podseti me sutra popodne'), D(2026, 11, 24, 17));
+  assert.equal(t('podseti me na hleb'), null);
+});

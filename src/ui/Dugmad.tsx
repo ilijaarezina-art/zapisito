@@ -1,7 +1,7 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, ViewStyle } from 'react-native';
+import { Pressable, Text, ViewStyle } from 'react-native';
 import Ikona, { NazivIkone } from './Ikona';
-import { B } from './tema';
+import { B, stilovi } from './tema';
 
 /** Dugme koje je samo ikona. Naziv čitaju čitači ekrana. */
 export function DugmeIkona({ ikona, naziv, onPress, boja = B.tekst, aktivno, style }: {
@@ -31,7 +31,7 @@ export function Dugme({ tekst, onPress, vrsta = 'glavno', onemoguceno, style }: 
       accessibilityRole="button"
       style={({ pressed }) => [st.dugme, vrsta === 'glavno' ? st.glavno : st.sporedno, (pressed || onemoguceno) && st.pritisnuto, style]}
     >
-      <Text style={[st.dugmeTekst, vrsta === 'glavno' && { color: '#FFFFFF' }, vrsta === 'opasno' && { color: B.opasno }]}>{tekst}</Text>
+      <Text style={[st.dugmeTekst, vrsta === 'glavno' && { color: B.naAkcentu }, vrsta === 'opasno' && { color: B.opasno }]}>{tekst}</Text>
     </Pressable>
   );
 }
@@ -45,12 +45,12 @@ export function Cip({ tekst, aktivan, onPress }: { tekst: string; aktivan?: bool
       hitSlop={{ top: 5, bottom: 5 }}
       style={({ pressed }) => [st.cip, aktivan && st.cipAktivan, pressed && st.pritisnuto]}
     >
-      <Text style={[st.cipTekst, aktivan && { color: '#FFFFFF' }]}>{tekst}</Text>
+      <Text style={[st.cipTekst, aktivan && { color: B.naAkcentu }]}>{tekst}</Text>
     </Pressable>
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   ikona: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   ikonaAktivna: { backgroundColor: B.akcenatSvetli },
   pritisnuto: { opacity: 0.55 },
@@ -61,4 +61,4 @@ const st = StyleSheet.create({
   cip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center', backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija },
   cipAktivan: { backgroundColor: B.akcenat, borderColor: B.akcenat },
   cipTekst: { fontSize: 14, fontWeight: '600', color: B.tekst }
-});
+}));

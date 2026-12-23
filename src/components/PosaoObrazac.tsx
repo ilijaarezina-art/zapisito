@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { parsirajTekst } from '../services/parser';
 import { PdfService } from '../services/pdfService';
 import { citajBroj, novaStavka } from '../services/pregled';
@@ -8,7 +8,7 @@ import { VoiceService } from '../services/voiceService';
 import { ObrazacProps, Polje } from '../screens/ObrazacScreen';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
-import { B } from '../ui/tema';
+import { B, stilovi } from '../ui/tema';
 
 const KATALOG = [
   { opis: 'Keramičke pločice', jed_mere: 'm²', jed_cena: 2500 },
@@ -139,7 +139,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena }: ObrazacPro
             <View style={st.red}>
               <TextInput
                 style={st.opis} value={s.opis} onChangeText={opis => izmeni(s.id, { opis })} placeholder="Naziv" multiline scrollEnabled={false}
-                placeholderTextColor="rgba(20,33,28,0.55)" accessibilityLabel="Naziv stavke"
+                placeholderTextColor={B.nagovestaj} accessibilityLabel="Naziv stavke"
               />
               <DugmeIkona ikona="zatvori" naziv={`Ukloni: ${s.opis}`} boja={B.prigusen} onPress={() => promeni({ stavke: oRef.current.stavke.filter(x => x.id !== s.id) })} />
             </View>
@@ -166,7 +166,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena }: ObrazacPro
         <View style={st.zbirRed}><Text style={st.zbirTekst}>Bez PDV-a</Text><Text style={st.zbirTekst}>{cifra(zbir.iznos!)} {o.valuta}</Text></View>
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: o.pdv }} onPress={() => promeni({ pdv: !o.pdv })} style={[st.zbirRed, { minHeight: 44 }]}>
           <View style={st.red}>
-            <View style={[st.kucica, o.pdv && st.kucicaIma]}>{o.pdv && <Ikona naziv="kvaka" velicina={16} boja="#FFFFFF" />}</View>
+            <View style={[st.kucica, o.pdv && st.kucicaIma]}>{o.pdv && <Ikona naziv="kvaka" velicina={16} boja={B.naAkcentu} />}</View>
             <Text style={st.zbirTekst}>PDV 20%</Text>
           </View>
           <Text style={st.zbirTekst}>{cifra(zbir.pdv_iznos!)} {o.valuta}</Text>
@@ -180,7 +180,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena }: ObrazacPro
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   podnaslov: { fontSize: 18, fontWeight: '700', color: B.tekst },
   stavka: { backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija, borderRadius: 14, padding: 12, gap: 8 },
   red: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -199,4 +199,4 @@ const st = StyleSheet.create({
   ukupno: { fontSize: 22, fontWeight: '700', color: B.tekst },
   kucica: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: B.prigusen, alignItems: 'center', justifyContent: 'center' },
   kucicaIma: { backgroundColor: B.akcenat, borderColor: B.akcenat }
-});
+}));

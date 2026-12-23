@@ -1,12 +1,13 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import type { LokalniPodsetnik } from '../services/storage';
+import { usePodesavanja } from '../services/podesavanja';
 import { zaNaplatu } from '../services/dokumenti';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { NAJVISE_STAVKI_NA_KARTICI, tipBeleske } from '../services/pregled';
 import { DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
-import { B, boja, nazivTipa } from '../ui/tema';
+import { B, boja, nazivTipa, stilovi } from '../ui/tema';
 
 function podatakTipa(b: LokalniPodsetnik): string {
   const tip = tipBeleske(b);
@@ -23,11 +24,12 @@ function podatakTipa(b: LokalniPodsetnik): string {
 function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
   beleska: LokalniPodsetnik; onOtvori: (b: LokalniPodsetnik) => void; onMeni: (b: LokalniPodsetnik) => void;
 }) {
+  const { zavrseneNaKraj } = usePodesavanja(); // kartica je memo, pa sama prati i temu
   const c = boja(b.meta?.boja);
   const tip = tipBeleske(b);
   const stavke = (b.stavke || []).filter(s => s.opis.trim());
   // Prvo ono što je ostalo da se uradi
-  const poredjane = [...stavke.filter(s => !s.kupljeno), ...stavke.filter(s => s.kupljeno)];
+  const poredjane = !zavrseneNaKraj ? stavke : [...stavke.filter(s => !s.kupljeno), ...stavke.filter(s => s.kupljeno)];
   const kucice = tip === 'nabavka' || (tip === 'beleska' && b.meta?.kucice);
   const podatak = podatakTipa(b);
   const podsetnik = opisPodsetnika(b);
@@ -45,7 +47,7 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
         {poredjane.slice(0, NAJVISE_STAVKI_NA_KARTICI).map((s, i) => (
           <View key={s.id || i} style={st.stavka}>
             {kucice && (
-              <View style={[st.kucica, s.kupljeno && st.kucicaIma]}>{s.kupljeno && <Ikona naziv="kvaka" velicina={11} boja="#FFFFFF" />}</View>
+              <View style={[st.kucica, s.kupljeno && st.kucicaIma]}>{s.kupljeno && <Ikona naziv="kvaka" velicina={11} boja={B.naAkcentu} />}</View>
             )}
             <Text style={[st.stavkaTekst, s.kupljeno && st.precrtano]} numberOfLines={4}>{s.opis}{tip === 'nabavka' && s.kolicina ? `, ${s.kolicina}` : ''}</Text>
           </View>
@@ -71,7 +73,7 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
 }
 export default React.memo(KarticaBeleske);
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   kartica: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
   sadrzaj: { paddingTop: 14, paddingHorizontal: 14, gap: 6 },
   naslov: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: B.tekst },
@@ -84,5 +86,5 @@ const st = StyleSheet.create({
   podsetnik: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
   dno: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, minHeight: 44 },
   oznake: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 8 },
-  oznaka: { fontSize: 12, fontWeight: '600', color: B.prigusen, backgroundColor: 'rgba(20,33,28,0.07)', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, maxWidth: '100%' }
-});
+  oznaka: { fontSize: 12, fontWeight: '600', color: B.prigusen, backgroundColor: B.oznaka, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, maxWidth: '100%' }
+}));

@@ -1,5 +1,6 @@
 import React from 'react';
 import Svg, { Path } from 'react-native-svg';
+import { B } from './tema';
 
 const PUTANJE = {
   mikrofon: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3',
@@ -25,13 +26,14 @@ const PUTANJE = {
   podeli: 'M12 3v12M7.500 7.500L12 3l4.500 4.500M5 12v8h14v-8',
   dokument: 'M6 2h8l5 5v15H6zM14 2v5h5M9 13h7M9 17h7',
   sablon: 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z',
+  podesavanja: 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   meni: 'M4 6h16M4 12h16M4 18h16'
 };
 export type NazivIkone = keyof typeof PUTANJE;
 
 const TACKASTE: NazivIkone[] = ['jos', 'rucka'];
 
-export default function Ikona({ naziv, velicina = 22, boja = '#14211C' }: { naziv: NazivIkone; velicina?: number; boja?: string }) {
+export default function Ikona({ naziv, velicina = 22, boja = B.tekst }: { naziv: NazivIkone; velicina?: number; boja?: string }) {
   return (
     <Svg width={velicina} height={velicina} viewBox="0 0 24 24" fill="none">
       <Path d={PUTANJE[naziv]} stroke={boja} strokeWidth={TACKASTE.includes(naziv) ? 3 : 2} strokeLinecap="round" strokeLinejoin="round" />

@@ -1,5 +1,6 @@
 import { AppState, Platform } from 'react-native';
 import { Diktat, DogadjajiMotora, MotorGovora, OpcijeDiktata } from './diktat';
+import { podesavanja } from './podesavanja';
 
 let Modul: any = null;
 if (Platform.OS !== 'web') {
@@ -117,7 +118,7 @@ export const VoiceService = {
       opcije.onGreska?.('service-not-allowed', 'Glasovni unos nije podržan na ovom uređaju.');
       return false;
     }
-    const diktat = new Diktat(Platform.OS === 'web' ? napraviWebMotor() : napraviNativniMotor(), opcije);
+    const diktat = new Diktat(Platform.OS === 'web' ? napraviWebMotor() : napraviNativniMotor(), { pauzaMs: podesavanja().pauza * 1000, ...opcije });
     aktivni = diktat;
     return diktat.pokreni();
   },

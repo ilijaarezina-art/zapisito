@@ -23,6 +23,21 @@ function sadrzi(b: LokalniPodsetnik, upit: string): boolean {
   return uprosti(upit).split(/\s+/).filter(Boolean).every(rec => sve.includes(rec));
 }
 
+export type Redosled = 'pravljenje' | 'izmena' | 'naziv';
+
+export function poredjaj(sve: LokalniPodsetnik[], redosled: Redosled): LokalniPodsetnik[] {
+  const pravljenje = (b: LokalniPodsetnik) => new Date(b.kreirano_na_uredjaju).getTime() || 0;
+  const izmena = (b: LokalniPodsetnik) => (b.izmenjeno ? new Date(b.izmenjeno).getTime() || 0 : 0) || pravljenje(b);
+  const naziv = (b: LokalniPodsetnik) => b.naslov?.trim() || b.stavke?.find(s => s.opis.trim())?.opis || b.opis_zadatka || '';
+  return [...sve].sort((a, b) => {
+    if (redosled === 'izmena') return izmena(b) - izmena(a);
+    if (redosled === 'pravljenje') return pravljenje(b) - pravljenje(a);
+    // Beleške bez ijedne reči idu na kraj
+    const x = naziv(a), y = naziv(b);
+    return !x || !y ? Number(!x) - Number(!y) : x.localeCompare(y, 'sr-Latn', { numeric: true, sensitivity: 'base' });
+  });
+}
+
 export interface Filter { prikaz: Prikaz; pretraga?: string; tip?: TipBeleske | null; oznaka?: string | null; podsetnik?: boolean; }
 
 export function izdvoji(sve: LokalniPodsetnik[], f: Filter): { zakacene: LokalniPodsetnik[]; ostale: LokalniPodsetnik[] } {

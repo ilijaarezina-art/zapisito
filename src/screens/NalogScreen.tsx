@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { izaberiFajl, sacuvajFajl } from '../services/datoteke';
 import { izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
@@ -9,7 +9,7 @@ import { citajDatum, pretplataVazi } from '../services/beleskeLogika';
 import { KorisnikCache, LicencaCache, StorageService } from '../services/storage';
 import { SyncService } from '../services/sync';
 import { Dugme, DugmeIkona } from '../ui/Dugmad';
-import { B, potvrdi, SIRINA_TEKSTA } from '../ui/tema';
+import { B, potvrdi, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onOdjava, onPromena }: {
   korisnik: KorisnikCache | null;
@@ -145,14 +145,13 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
               </View>
             </>
           )}
-          <Dugme tekst="Politika privatnosti" vrsta="sporedno" onPress={() => Linking.openURL('https://bookmymusic.rs/zapisito/privatnost.html')} />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   ekran: { flex: 1, backgroundColor: B.podloga },
   vrh: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8 },
   naslov: { fontSize: 20, fontWeight: '700', color: B.tekst },
@@ -163,4 +162,4 @@ const st = StyleSheet.create({
   polje: { gap: 6 },
   oznaka: { fontSize: 14, fontWeight: '600', color: B.tekst },
   unos: { minHeight: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 12, backgroundColor: B.povrsina, paddingHorizontal: 14, fontSize: 16, color: B.tekst }
-});
+}));

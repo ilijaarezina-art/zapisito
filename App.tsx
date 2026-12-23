@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Obavestenja } from './src/services/obavestenja';
+import { ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
 import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
 import { tipBeleske } from './src/services/pregled';
 import { KorisnikCache, LokalniPodsetnik, Nacrt, StorageService, TipBeleske } from './src/services/storage';
@@ -11,10 +12,11 @@ import AuthScreen from './src/screens/AuthScreen';
 import BeleskaScreen from './src/screens/BeleskaScreen';
 import NalogScreen from './src/screens/NalogScreen';
 import ObrazacScreen from './src/screens/ObrazacScreen';
+import PodesavanjaScreen from './src/screens/PodesavanjaScreen';
 import PocetnaScreen from './src/screens/PocetnaScreen';
 import SnimanjeScreen from './src/screens/SnimanjeScreen';
 import { Dugme, DugmeIkona } from './src/ui/Dugmad';
-import { B } from './src/ui/tema';
+import { B, jeTamna, stilovi } from './src/ui/tema';
 
 type Ekran =
   | { ime: 'pocetna' }
@@ -22,12 +24,14 @@ type Ekran =
   | { ime: 'beleska'; uuid: string | null }
   | { ime: 'obrazac'; uuid: string }
   | { ime: 'nalog' }
+  | { ime: 'podesavanja' }
   | { ime: 'prijava' }
   | { ime: 'admin' };
 
 const POCETNA: Ekran = { ime: 'pocetna' };
 
 export default function App() {
+  usePodesavanja(); // promena teme iscrtava sve ekrane, bez ponovnog otvaranja
   const [korisnik, setKorisnik] = useState<KorisnikCache | null>(null);
   const [spremno, setSpremno] = useState(false);
   const [ekran, setEkran] = useState<Ekran>(POCETNA);
@@ -35,7 +39,7 @@ export default function App() {
   const uIstoriji = useRef(false);
 
   useEffect(() => {
-    Promise.all([StorageService.getKorisnik(), StorageService.getNacrt()]).then(([k, nacrt]) => {
+    Promise.all([StorageService.getKorisnik(), StorageService.getNacrt(), ucitajPodesavanja()]).then(([k, nacrt]) => {
       setKorisnik(k);
       // Aplikacija je ugašena usred diktiranja: vrati nedovršen unos
       if (nacrt?.tekst.trim()) idiNa({ ime: 'snimanje', nacrt });
@@ -69,7 +73,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!['nalog', 'prijava', 'admin'].includes(ekran.ime)) return;
+    if (!['nalog', 'podesavanja', 'prijava', 'admin'].includes(ekran.ime)) return;
     const h = BackHandler.addEventListener('hardwareBackPress', () => { naPocetnu(); return true; });
     return () => h.remove();
   }, [ekran.ime, naPocetnu]);
@@ -109,7 +113,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider style={st.koren}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={jeTamna() ? 'light-content' : 'dark-content'} />
       {/* Početna ostaje ispod, da se pretraga i mesto u listi ne izgube */}
       <View
         style={[StyleSheet.absoluteFill, !naVrhu && st.sakriven]}
@@ -124,6 +128,7 @@ export default function App() {
           onNova={() => idiNa({ ime: 'beleska', uuid: null })}
           onBeleska={naBelesku}
           onNalog={naNalog}
+          onPodesavanja={() => idiNa({ ime: 'podesavanja' })}
           onPrijava={naPrijavu}
         />
       </View>
@@ -147,6 +152,7 @@ export default function App() {
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}
+          {ekran.ime === 'podesavanja' && <PodesavanjaScreen onNazad={naPocetnu} onNalog={naNalog} />}
           {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); naPocetnu(); }} onNazad={naPocetnu} />}
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} />}
         </View>
@@ -165,7 +171,7 @@ export default function App() {
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   koren: { flex: 1, backgroundColor: B.podloga },
   podsetnik: {
     position: 'absolute', top: 12, left: 12, right: 12, maxWidth: 520, marginHorizontal: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -176,4 +182,4 @@ const st = StyleSheet.create({
   podsetnikNaslov: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: B.tekst },
   // Na webu visibility sklanja skriveni ekran i sa tastature
   sakriven: Platform.select({ web: { visibility: 'hidden' } as any, default: { opacity: 0 } })
-});
+}));

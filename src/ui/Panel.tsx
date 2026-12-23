@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ikona, { NazivIkone } from './Ikona';
 import { Dugme } from './Dugmad';
-import { B, BOJE } from './tema';
+import { B, boje, stilovi } from './tema';
 
 /** Panel koji izlazi sa dna ekrana. Dugme "nazad" ga zatvara. */
 export function Panel({ naslov, onZatvori, children }: { naslov: string; onZatvori: () => void; children: React.ReactNode }) {
@@ -45,7 +45,7 @@ export function PanelBoja({ izabrana, onIzaberi, onZatvori }: { izabrana?: strin
   return (
     <Panel naslov="Boja beleške" onZatvori={onZatvori}>
       <View style={st.boje}>
-        {BOJE.map(b => {
+        {boje().map(b => {
           const aktivna = (izabrana || 'bela') === b.kljuc;
           return (
             <Pressable
@@ -94,7 +94,7 @@ export function PanelOznaka({ sve, izabrane, onPromena, onZatvori }: {
             key={o} style={st.akcija} accessibilityRole="checkbox" accessibilityState={{ checked: ima }}
             onPress={() => onPromena(ima ? izabrane.filter(x => x !== o) : [...izabrane, o])}
           >
-            <View style={[st.kucica, ima && st.kucicaIma]}>{ima && <Ikona naziv="kvaka" velicina={16} boja="#FFFFFF" />}</View>
+            <View style={[st.kucica, ima && st.kucicaIma]}>{ima && <Ikona naziv="kvaka" velicina={16} boja={B.naAkcentu} />}</View>
             <Text style={st.akcijaTekst}>{o}</Text>
           </Pressable>
         );
@@ -104,8 +104,8 @@ export function PanelOznaka({ sve, izabrane, onPromena, onZatvori }: {
   );
 }
 
-const st = StyleSheet.create({
-  sloj: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: 'rgba(20,33,28,0.45)' },
+const st = stilovi(() => ({
+  sloj: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: B.zastor },
   panel: { width: '100%', maxWidth: 520, maxHeight: '80%', backgroundColor: B.povrsina, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 20, paddingHorizontal: 20 },
   naslov: { fontSize: 18, fontWeight: '700', color: B.tekst, marginBottom: 8 },
   akcija: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 52, borderRadius: 10, paddingHorizontal: 4 },
@@ -116,4 +116,4 @@ const st = StyleSheet.create({
   unos: { flex: 1, minWidth: 0, minHeight: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 12, paddingHorizontal: 14, fontSize: 16, color: B.tekst },
   kucica: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: B.prigusen, alignItems: 'center', justifyContent: 'center' },
   kucicaIma: { backgroundColor: B.akcenat, borderColor: B.akcenat }
-});
+}));

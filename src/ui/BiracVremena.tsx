@@ -1,6 +1,7 @@
 import React from 'react';
-import { StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { B } from './tema';
+import { Text, View, ViewStyle } from 'react-native';
+import { podesavanja } from '../services/podesavanja';
+import { B, stilovi } from './tema';
 
 export interface BiracProps {
   naziv: string;
@@ -32,11 +33,11 @@ export default function BiracVremena({ naziv, vrsta, vrednost: v, onPromena, sty
         type: vrsta, value, 'aria-label': naziv, onChange: (e: any) => promeni(e.target.value),
         style: {
           boxSizing: 'border-box', width: '100%', minWidth: 0, height: 48, border: `1px solid ${B.linija}`, borderRadius: 12,
-          background: B.povrsina, padding: '0 12px', fontSize: 16, fontFamily: "system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", color: B.tekst
+          background: B.povrsina, padding: '0 12px', fontSize: Math.round(16 * podesavanja().velicina), fontFamily: "system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", color: B.tekst
         }
       })}
     </View>
   );
 }
 
-const st = StyleSheet.create({ oznaka: { fontSize: 14, fontWeight: '600', color: B.tekst } });
+const st = stilovi(() => ({ oznaka: { fontSize: 14, fontWeight: '600', color: B.tekst } }));

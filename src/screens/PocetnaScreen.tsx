@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, BackHandler, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import KarticaBeleske from '../components/KarticaBeleske';
+import { usePodesavanja } from '../services/podesavanja';
 import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
 import { sledeci } from '../services/podsetnikLogika';
 import { prazna } from '../services/sabloni';
-import { DANA_U_KORPI, izdvoji, Prikaz, sveOznake, tipBeleske, uArhivi, uKolone, uKorpi, zaTrajnoBrisanje } from '../services/pregled';
+import { DANA_U_KORPI, izdvoji, poredjaj, Prikaz, sveOznake, tipBeleske, uArhivi, uKolone, uKorpi, zaTrajnoBrisanje } from '../services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
 import { SyncService } from '../services/sync';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
@@ -14,7 +15,7 @@ import { Akcija, PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
 import PanelSablona from '../ui/PanelSablona';
 import { akcijeDeljenja } from '../ui/akcijeBeleske';
-import { B, potvrdi, TIPOVI } from '../ui/tema';
+import { B, pauzaRecima, potvrdi, TIPOVI, stilovi } from '../ui/tema';
 
 interface Props {
   korisnik: KorisnikCache | null;
@@ -24,6 +25,7 @@ interface Props {
   onNova: () => void;
   onBeleska: (uuid: string, tip: TipBeleske) => void;
   onNalog: () => void;
+  onPodesavanja: () => void;
   onPrijava: () => void;
 }
 
@@ -97,7 +99,8 @@ export default function PocetnaScreen(p: Props) {
   };
   useEffect(() => () => clearTimeout(tajmer.current), []);
 
-  const sve = useMemo(() => (beleske || []).filter(b => !b.meta?.sablon), [beleske]);
+  const { redosled, raspored } = usePodesavanja();
+  const sve = useMemo(() => poredjaj((beleske || []).filter(b => !b.meta?.sablon), redosled), [beleske, redosled]);
   const sabloni = useMemo(() => (beleske || []).filter(b => b.meta?.sablon), [beleske]);
   const { zakacene, ostale } = useMemo(() => {
     const r = izdvoji(sve, { prikaz, pretraga, tip, oznaka, podsetnik: samoPodsetnici });
@@ -175,9 +178,9 @@ export default function PocetnaScreen(p: Props) {
   const idiNa = (x: Prikaz) => { setPrikaz(x); sveBeleske(); setPretraga(''); };
 
   const sirina = Math.min(width, 1200) - 24;
-  const brojKolona = Math.max(width < 320 ? 1 : 2, Math.floor(sirina / 260));
+  const brojKolona = raspored === 'lista' ? 1 : Math.max(width < 320 ? 1 : 2, Math.floor(sirina / 260));
   const mreza = (lista: LokalniPodsetnik[]) => (
-    <View style={st.mreza}>
+    <View style={[st.mreza, raspored === 'lista' && st.lista]}>
       {uKolone(lista, brojKolona).map((kolona, i) => (
         <View key={i} style={st.kolona}>
           {kolona.map(b => <KarticaBeleske key={b.uuid_lokalni} beleska={b} onOtvori={otvori} onMeni={meni} />)}
@@ -242,7 +245,7 @@ export default function PocetnaScreen(p: Props) {
             </Text>
             <Text style={st.pomoc}>
               {filtrirano ? 'Probajte drugu reč ili uklonite filter.'
-                : prikaz === 'beleske' ? 'Dodirnite Snimi i pričajte. Svaka pauza od 3 sekunde započinje novu stavku.'
+                : prikaz === 'beleske' ? `Dodirnite Snimi i pričajte. Svaka pauza od ${pauzaRecima()} započinje novu stavku.`
                 : prikaz === 'arhiva' ? 'Ovde stoje beleške koje sklonite sa početnog ekrana.'
                 : `Obrisane beleške ovde stoje ${DANA_U_KORPI} dana.`}
             </Text>
@@ -265,7 +268,7 @@ export default function PocetnaScreen(p: Props) {
             <Ikona naziv="olovka" boja={B.akcenat} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Snimi belešku" onPress={p.onSnimi} style={({ pressed }) => [st.snimi, pressed && { opacity: 0.85 }]}>
-            <Ikona naziv="mikrofon" boja="#FFFFFF" velicina={26} />
+            <Ikona naziv="mikrofon" boja={B.naAkcentu} velicina={26} />
             <Text style={st.snimiTekst}>Snimi</Text>
           </Pressable>
         </View>
@@ -278,7 +281,8 @@ export default function PocetnaScreen(p: Props) {
           akcije={[
             { naziv: 'Arhiva', ikona: 'arhiva', onPress: () => idiNa('arhiva') },
             { naziv: 'Korpa', ikona: 'korpa', onPress: () => idiNa('korpa') },
-            { naziv: 'Nalog i čuvanje', ikona: 'nalog', onPress: p.onNalog }
+            { naziv: 'Nalog i čuvanje', ikona: 'nalog', onPress: p.onNalog },
+            { naziv: 'Podešavanja', ikona: 'podesavanja', onPress: p.onPodesavanja }
           ]}
         />
       )}
@@ -310,7 +314,7 @@ export default function PocetnaScreen(p: Props) {
 
 const senka = Platform.select({ web: { boxShadow: '0 4px 14px rgba(20,33,28,0.22)' } as any, default: { elevation: 6 } });
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   ekran: { flex: 1, backgroundColor: B.podloga },
   vrh: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 8, alignItems: 'center' },
   pretraga: { width: '100%', maxWidth: 720, flexDirection: 'row', alignItems: 'center', height: 52, borderRadius: 26, paddingHorizontal: 4, backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija },
@@ -323,17 +327,18 @@ const st = StyleSheet.create({
   pomoc: { fontSize: 15, lineHeight: 22, color: B.prigusen, flexShrink: 1 },
   korpaRed: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 },
   mreza: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  lista: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   kolona: { flex: 1, minWidth: 0, gap: 10 },
   prazno: { paddingTop: 72, paddingHorizontal: 20, maxWidth: 420, alignSelf: 'center', gap: 8 },
   praznoNaslov: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: B.tekst },
-  obavestenje: { backgroundColor: '#FFF1BF', borderRadius: 14, padding: 14, gap: 10, marginTop: 4 },
+  obavestenje: { backgroundColor: B.upozorenje, borderRadius: 14, padding: 14, gap: 10, marginTop: 4 },
   obavestenjeTekst: { fontSize: 15, lineHeight: 21, color: B.tekst },
   dno: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12 },
   kucaj: { width: 56, height: 56, borderRadius: 28, backgroundColor: B.povrsina, borderWidth: 1, borderColor: B.linija, alignItems: 'center', justifyContent: 'center', ...senka },
   snimi: { height: 64, borderRadius: 32, paddingHorizontal: 30, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: B.akcenat, ...senka },
-  snimiTekst: { color: '#FFFFFF', fontSize: 18, fontWeight: '700' },
-  ponisti: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', backgroundColor: B.tekst, borderRadius: 12, paddingLeft: 16 },
+  snimiTekst: { color: B.naAkcentu, fontSize: 18, fontWeight: '700' },
+  ponisti: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', backgroundColor: B.traka, borderRadius: 12, paddingLeft: 16 },
   ponistiTekst: { color: '#FFFFFF', fontSize: 15 },
   ponistiDugme: { minHeight: 48, paddingHorizontal: 16, justifyContent: 'center' },
   ponistiDugmeTekst: { color: '#7FE0B8', fontSize: 15, fontWeight: '700' }
-});
+}));

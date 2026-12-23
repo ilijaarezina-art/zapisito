@@ -1,8 +1,8 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import type { BiracProps } from './BiracVremena';
-import { B } from './tema';
+import { B, stilovi } from './tema';
 
 const dve = (n: number) => String(n).padStart(2, '0');
 
@@ -24,8 +24,8 @@ export default function BiracVremena({ naziv, vrsta, vrednost, onPromena, style 
   );
 }
 
-const st = StyleSheet.create({
+const st = stilovi(() => ({
   oznaka: { fontSize: 14, fontWeight: '600', color: B.tekst },
   polje: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: B.linija, borderRadius: 12, backgroundColor: B.povrsina, paddingHorizontal: 14 },
   tekst: { fontSize: 16, color: B.tekst }
-});
+}));

@@ -1,0 +1,61 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSyncExternalStore } from 'react';
+import type { Redosled } from './pregled';
+import type { TipBeleske } from './storage';
+
+/** Podešavanja važe za ovaj uređaj i ne šalju se na server. */
+export interface Podesavanja {
+  tema: 'sistem' | 'svetla' | 'tamna';
+  /** Pozadina kad je tema svetla, odnosno tamna. */
+  svetla: string;
+  tamna: string;
+  velicina: 1 | 1.15 | 1.3;
+  raspored: 'kartice' | 'lista';
+  redosled: Redosled;
+  zavrseneNaKraj: boolean;
+  /** Sekunde tišine posle kojih počinje nova stavka. */
+  pauza: 2 | 3 | 5;
+  tipSnimanja: TipBeleske;
+  /** Minuti od ponoći. */
+  jutro: number;
+  vece: number;
+}
+
+const POCETNA: Podesavanja = {
+  tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', redosled: 'pravljenje',
+  zavrseneNaKraj: true, pauza: 3, tipSnimanja: 'beleska', jutro: 540, vece: 1200
+};
+const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
+  tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'],
+  redosled: ['pravljenje', 'izmena', 'naziv'], pauza: [2, 3, 5], tipSnimanja: ['beleska', 'nabavka', 'posao', 'zakazano']
+};
+const KLJUC = 'zapisito_podesavanja_v1';
+
+let stanje = POCETNA;
+const slusaoci = new Set<() => void>();
+
+export const podesavanja = () => stanje;
+export function naPromenuPodesavanja(f: () => void) {
+  slusaoci.add(f);
+  return () => { slusaoci.delete(f); };
+}
+/** Ponovo iscrtava ekrane i kad se promenilo samo nešto spolja, na primer tema telefona. */
+export function osveziPrikaz() {
+  stanje = { ...stanje };
+  slusaoci.forEach(f => f());
+}
+export function promeniPodesavanja(p: Partial<Podesavanja>) {
+  stanje = { ...stanje, ...p };
+  slusaoci.forEach(f => f());
+  AsyncStorage.setItem(KLJUC, JSON.stringify(stanje)).catch(() => {});
+}
+export async function ucitajPodesavanja() {
+  try {
+    const p = JSON.parse((await AsyncStorage.getItem(KLJUC)) || '{}');
+    const dobra = Object.entries(p).filter(([k, v]) =>
+      k in POCETNA && typeof v === typeof (POCETNA as any)[k] && ((DOZVOLJENO as any)[k]?.includes(v) ?? true));
+    stanje = { ...POCETNA, ...Object.fromEntries(dobra) };
+  } catch (e) { /* neispravan zapis: ostaju početna */ }
+  slusaoci.forEach(f => f());
+}
+export const usePodesavanja = () => useSyncExternalStore(naPromenuPodesavanja, podesavanja, podesavanja);
