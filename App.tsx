@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Keyboard, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Obavestenja } from './src/services/obavestenja';
 import { proveriAzuriranje } from './src/services/azuriranje';
@@ -58,6 +58,8 @@ export default function App() {
   }, []);
 
   const idiNa = useCallback((e: Ekran) => {
+    // Glas je prvi način unosa: tastatura se otvara tek kad korisnik dodirne polje, a ona od pretrage se zatvara
+    Keyboard.dismiss();
     // Na webu dugme "nazad" u pregledaču vraća na beleške umesto da napusti aplikaciju
     if (Platform.OS === 'web' && !uIstoriji.current) {
       window.history.pushState({ zapisito: true }, '');

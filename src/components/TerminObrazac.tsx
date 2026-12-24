@@ -59,7 +59,7 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik, primac }
 
   return (
     <View style={st.obrazac}>
-      <Text style={st.uputstvo}>Popunite polja, ili dodirnite „Govori“. {PRIMER_TERMINA}</Text>
+      <Text style={st.uputstvo}>Dodirnite „Govori“, ili popunite polja. {PRIMER_TERMINA}</Text>
       <Polje naziv="Ime i prezime klijenta" placeholder="Na primer: Jovan Petrović" value={p.klijent_ime} onChangeText={klijent_ime => promeni({ klijent_ime })} />
       <View style={st.grupa}>
         <View style={st.red}>

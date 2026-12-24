@@ -84,3 +84,8 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Glas je na samom ekranu unosa, svuda isto dugme „Govori“ (`src/ui/Govor.tsx`). Zapisnik ga ima pored svakog polja. Termin se popunjava kroz `dopuniTermin`, posle svake pauze.
 - Probna snimanja posla i termina proverava `ObrazacScreen`.
 - „Još“ više ne ponavlja opcije iz „Podeli“.
+
+## 1.0.28: glas je prvi način unosa
+
+- Nijedan ekran unosa ne otvara tastaturu sam. Otvara je dodir na polje ili „Dodaj stavku“. Ne vraćati fokus na polje pri otvaranju.
+- `public/index.html` je Expo šablon sa `interactive-widget=resizes-content`: u Chrome-u na telefonu „Govori“ ostaje iznad tastature.

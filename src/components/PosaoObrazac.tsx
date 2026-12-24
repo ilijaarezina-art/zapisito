@@ -148,7 +148,7 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata,
 
       <View style={{ gap: 10 }}>
         <Text style={st.podnaslov} accessibilityRole="header">Materijal i radovi</Text>
-        <Text style={st.pomoc}>Za svaki materijal ili rad upišite naziv, količinu, meru i cenu, ili dodirnite „Govori“. {PRIMER_POSLA} Iznos se računa sam.</Text>
+        <Text style={st.pomoc}>Dodirnite „Govori“, ili za svaki materijal i rad upišite naziv, količinu, meru i cenu. {PRIMER_POSLA} Iznos se računa sam.</Text>
         {greska?.gde === 'stavke' && <Text style={st.greska} accessibilityLiveRegion="polite">{greska.tekst}</Text>}
         {o.stavke.map((s, i) => (
           <View key={s.id} style={st.stavka}>

@@ -75,7 +75,6 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
       setMeta(b?.meta || {});
       setArhivirana(b ? uArhivi(b) : false);
       setKreirana(b?.kreirano_na_uredjaju || '');
-      if (!b) setFokus(pocetne[0].id);
       setUcitano(true);
     })();
   }, []);
@@ -195,9 +194,9 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
     const novih = t.split('\n').length - 1;
     if (novih) setFokus(`${id}_${i + novih}`);
   };
-  const ukloniRed = (id: string, polje: string, redovi: string[], i: number) => {
+  const ukloniRed = (id: string, polje: string, redovi: string[], i: number, nazadNaPrethodni = false) => {
     izmeniPolje(id, polje, redovi.filter((_r, k) => k !== i).join('\n'));
-    setFokus(`${id}_${Math.max(0, i - 1)}`);
+    if (nazadNaPrethodni) setFokus(`${id}_${Math.max(0, i - 1)}`);
   };
   /** „Podseti me sutra u 10“ odmah postavlja podsetnik, a već postavljen se ne dira. */
   const podsetiAkoTreba = async (tekst: string) => {
@@ -341,7 +340,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
                         ref={x => { polja.current[`${s.id}_${i}`] = x; }}
                         style={st.deoTekst} value={r} editable={!ovde} multiline scrollEnabled={false}
                         onFocus={() => setIzabrano(s.id)} onChangeText={t => izmeniRed(s.id, naziv, redovi, i, t)}
-                        onKeyPress={e => { if (e.nativeEvent.key === 'Backspace' && !r && redovi.length > 1) { e.preventDefault?.(); ukloniRed(s.id, naziv, redovi, i); } }}
+                        onKeyPress={e => { if (e.nativeEvent.key === 'Backspace' && !r && redovi.length > 1) { e.preventDefault?.(); ukloniRed(s.id, naziv, redovi, i, true); } }}
                         placeholder={i > 0 ? 'Nova stavka' : ovde ? (cujeSe ? 'Slušam, govorite...' : CEKANJE) : POLJA_ZAPISNIKA.find(p => p.naziv === naziv)!.primer}
                         placeholderTextColor={B.nagovestaj} accessibilityLabel={i > 0 ? `${naziv}, stavka ${i + 1}` : naziv}
                       />
