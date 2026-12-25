@@ -6,6 +6,7 @@ import { opisVremena, Podsetnik, Ponavljanje, PONAVLJANJA } from '../services/po
 import BiracVremena from './BiracVremena';
 import { Cip, Dugme } from './Dugmad';
 import { Panel } from './Panel';
+import { useProbe } from './probe';
 import { B, stilovi } from './tema';
 
 const PRE = [
@@ -38,6 +39,7 @@ export default function PanelPodsetnik({ podsetnik, termin, onSacuvaj, onZatvori
   const [kada, setKada] = useState<Date | null>(() => (podsetnik?.kada ? new Date(podsetnik.kada) : brzi(sada)[0].kada));
   const [ponavljanje, setPonavljanje] = useState<Ponavljanje>(podsetnik?.ponavljanje || 'ne');
   const [greska, setGreska] = useState('');
+  const opis = useProbe().opis('podsetnici');
 
   const poTerminu = !!termin && pre != null;
   const vreme = poTerminu ? new Date(termin!.getTime() - pre! * 60000) : kada;
@@ -70,6 +72,7 @@ export default function PanelPodsetnik({ podsetnik, termin, onSacuvaj, onZatvori
         {!!greska && <Text style={st.greska} accessibilityLiveRegion="polite">{greska}</Text>}
         {!greska && !!vreme && <Text style={st.tekst}>Podsetnik stiže {opisVremena(vreme, sada)}.</Text>}
         {Obavestenja.samoDokJeOtvoreno && <Text style={st.tekst}>U pregledaču stiže samo dok je ZapišiTo otvoren.</Text>}
+        {!podsetnik && !!opis && <Text style={st.tekst}>{opis}</Text>}
         <Dugme tekst="Sačuvaj podsetnik" onPress={sacuvaj} />
         {!!podsetnik && <Dugme tekst="Ukloni podsetnik" vrsta="opasno" onPress={() => { onSacuvaj(null); onZatvori(); }} />}
       </View>

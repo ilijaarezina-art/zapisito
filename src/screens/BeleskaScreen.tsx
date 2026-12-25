@@ -4,7 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrevlacivaLista from '../components/PrevlacivaLista';
 import { podesavanja, usePodesavanja } from '../services/podesavanja';
 import { postaviPodsetnik } from '../services/podsetnici';
-import { opisPodsetnika, prepoznajPodsetnik } from '../services/podsetnikLogika';
+import { opisPodsetnika, prepoznajPodsetnik, Podsetnik } from '../services/podsetnikLogika';
+import type { Proba } from '../services/pretplata';
 import { bezPraznihRedova, jeZapisnik, POLJA_ZAPISNIKA, poljeZapisnika, prazna, upisiPolje } from '../services/sabloni';
 import { VoiceService } from '../services/voiceService';
 import { novaStavka, sveOznake, tekstIzStavki, tipBeleske, uArhivi } from '../services/pregled';
@@ -16,6 +17,7 @@ import { PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
 import { useTraka } from '../ui/Traka';
 import { akcijeDeljenja, potvrdiKorpu } from '../ui/akcijeBeleske';
+import { potrosi, smeProbu, useProbe, uzProbu } from '../ui/probe';
 import { B, boja, pauzaRecima, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 interface Props {
@@ -198,32 +200,39 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
     izmeniPolje(id, polje, redovi.filter((_r, k) => k !== i).join('\n'));
     if (nazadNaPrethodni) setFokus(`${id}_${Math.max(0, i - 1)}`);
   };
+  const podesiPodsetnik = async (p: Podsetnik | null, poruka = '') => {
+    setMeta(x => ({ ...x, podsetnik: p }));
+    await postaviPodsetnik(await osiguraj(), p);
+    if (poruka) pokazi(poruka);
+  };
+  const otvoriPodsetnik = async () => { if (metaRef.current.podsetnik || (await smeProbu('podsetnici', uuidRef.current || undefined))) setPanel('podsetnik'); };
+  const probe = useProbe();
+  const potrosiGovor = async (t: string) => { if (t.trim()) potrosi(kljucGovora, await osiguraj()).then(probe.osvezi); };
   /** „Podseti me sutra u 10“ odmah postavlja podsetnik, a već postavljen se ne dira. */
   const podsetiAkoTreba = async (tekst: string) => {
     const p = prepoznajPodsetnik(tekst, new Date(), podesavanja());
     if (!p || metaRef.current.podsetnik) return;
-    setMeta(x => ({ ...x, podsetnik: p }));
-    await postaviPodsetnik(await osiguraj(), p);
-    pokazi(`Podsetnik je postavljen: ${opisPodsetnika({ meta: { podsetnik: p } } as LokalniPodsetnik)?.tekst}.`);
+    await uzProbu('podsetnici', () => podesiPodsetnik(p, `Podsetnik je postavljen: ${opisPodsetnika({ meta: { podsetnik: p } } as LokalniPodsetnik)?.tekst}.`), await osiguraj());
   };
   const govori = async (id: string) => {
     if (slusa) await stani();
     if (slusa === id) return;
     const p = poljeZapisnika(stanje.current.stavke.find(s => s.id === id)?.opis || '');
-    if (!p) return;
+    if (!p || !(await smeProbu(kljucGovora, uuidRef.current || undefined))) return;
     Keyboard.dismiss();
     skloni();
     setIzabrano(id);
     await kreni(id, {
       pocetniTekst: p.vrednost.trim() ? p.vrednost.trim() + '\n' : '',
       onPromena: s => izmeniPolje(id, p.naziv, s.tekst),
-      onKraj: t => { izmeniPolje(id, p.naziv, uredi(t).join('\n')); podsetiAkoTreba(t); }
+      onKraj: t => { izmeniPolje(id, p.naziv, uredi(t).join('\n')); potrosiGovor(t); podsetiAkoTreba(t); }
     }, pokazi);
   };
 
   // ---------------- Beleška, lista i nabavka: svaka pauza je nova stavka ----------------
   const govoriStavke = async () => {
     if (slusa) return void stani();
+    if (!(await smeProbu(kljucGovora, uuidRef.current || undefined))) return;
     Keyboard.dismiss();
     skloni();
     zive.current = [];
@@ -241,6 +250,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
         const sve = [...upisane(), ...nove.map(saId)];
         zive.current = [];
         promeni({ stavke: sve.length ? sve : [saId(novaStavka())] });
+        potrosiGovor(t);
         podsetiAkoTreba(t);
       }
     }, pokazi);
@@ -254,6 +264,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
   const otvorene = kucice && zavrseneNaKraj ? ostaleStavke.filter(s => !s.kupljeno) : ostaleStavke;
   const zavrsene = kucice && zavrseneNaKraj ? ostaleStavke.filter(s => s.kupljeno) : [];
   const nemaTeksta = !ostaleStavke.some(s => s.opis.trim());
+  const kljucGovora: Proba = nabavka ? 'nabavka' : zapisnik ? 'zapisnik' : kucice ? 'lista' : 'beleska';
   const vrsta = nabavka ? 'Nabavka' : zapisnik ? 'Zapisnik' : kucice ? 'Lista' : 'Beleška';
   const uputstvo = zapisnik ? 'Dodirnite „Govori“ pored polja koje popunjavate, ili kucajte u njega. Sve se čuva samo.'
     : !nemaTeksta ? ''
@@ -301,7 +312,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
       <View style={st.vrh}>
         <DugmeSaNazivom ikona="nazad" naziv="Nazad" onPress={nazad} />
         <View style={{ flex: 1 }} />
-        <DugmeSaNazivom ikona="zvono" naziv="Podsetnik" aktivno={!!meta.podsetnik} onPress={() => setPanel('podsetnik')} />
+        <DugmeSaNazivom ikona="zvono" naziv="Podsetnik" aktivno={!!meta.podsetnik} onPress={otvoriPodsetnik} />
         <DugmeSaNazivom ikona="zakaci" naziv="Na vrh" opis={meta.zakacena ? 'Otkači sa vrha' : 'Zakači na vrh'} aktivno={!!meta.zakacena} onPress={zakaci} />
         <DugmeSaNazivom ikona="arhiva" naziv={arhivirana ? 'Vrati' : 'Arhiviraj'} opis={arhivirana ? 'Vrati iz arhive' : 'Arhiviraj'} aktivno={arhivirana} onPress={() => arhiviraj(!arhivirana)} />
         <DugmeSaNazivom ikona="jos" naziv="Još" opis="Još opcija" onPress={() => setPanel('jos')} />
@@ -390,7 +401,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
           )}
 
           {!!podsetnik && (
-            <Pressable accessibilityRole="button" accessibilityLabel={`Podsetnik: ${podsetnik.tekst}`} hitSlop={8} onPress={() => setPanel('podsetnik')} style={[st.oznaka, st.podsetnik]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Podsetnik: ${podsetnik.tekst}`} hitSlop={8} onPress={otvoriPodsetnik} style={[st.oznaka, st.podsetnik]}>
               <Ikona naziv="zvono" velicina={16} boja={B.prigusen} />
               <Text style={[st.oznakaTekst, podsetnik.prosao && { textDecorationLine: 'line-through' }]}>{podsetnik.tekst}</Text>
             </Pressable>
@@ -411,6 +422,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
       <View style={[st.dno, { paddingBottom: 10 + ivice.bottom, borderTopColor: c.linija }]}>
         {traka}
         {slusa === 'stavke' && <Text style={st.slusam} accessibilityLiveRegion="polite">{stanjeGovora.startsWith('Slušam') ? `Slušam. Pauza od ${pauzaRecima()} počinje novu stavku.` : stanjeGovora}</Text>}
+        {!slusa && !!probe.opis(kljucGovora, uuidRef.current) && <Text style={st.probe}>{probe.opis(kljucGovora, uuidRef.current)}</Text>}
         <View style={st.dnoRed}>
           <View style={{ flexDirection: 'row' }}>
             <DugmeSaNazivom ikona="boja" naziv="Boja" onPress={() => setPanel('boja')} />
@@ -424,7 +436,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
       {panel === 'podsetnik' && (
         <PanelPodsetnik
           podsetnik={meta.podsetnik} onZatvori={() => setPanel(null)}
-          onSacuvaj={async p => { setMeta(x => ({ ...x, podsetnik: p })); await postaviPodsetnik(await osiguraj(), p); }}
+          onSacuvaj={async p => { p ? uzProbu('podsetnici', () => podesiPodsetnik(p), await osiguraj()) : podesiPodsetnik(null); }}
         />
       )}
       {panel === 'boja' && <PanelBoja izabrana={meta.boja} onIzaberi={k => promeniMetu({ boja: k })} onZatvori={() => setPanel(null)} />}
@@ -487,5 +499,6 @@ const st = stilovi(() => ({
   oznakaTekst: { fontSize: 14, fontWeight: '600', color: B.prigusen },
   datum: { fontSize: 13, color: B.prigusen, paddingHorizontal: 12, marginTop: 16 },
   dno: { borderTopWidth: 1, paddingTop: 10, paddingHorizontal: 12 },
+  probe: { fontSize: 14, lineHeight: 19, color: B.prigusen, textAlign: 'center', paddingBottom: 8 },
   dnoRed: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, alignItems: 'center', width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center' }
 }));

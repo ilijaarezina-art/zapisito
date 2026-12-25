@@ -5,8 +5,8 @@ import PosaoObrazac from '../components/PosaoObrazac';
 import TerminObrazac from '../components/TerminObrazac';
 import { podesavanja } from '../services/podesavanja';
 import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
-import { prepoznajPodsetnik } from '../services/podsetnikLogika';
-import { probaZaGovor } from '../services/pretplata';
+import { Podsetnik, prepoznajPodsetnik } from '../services/podsetnikLogika';
+import type { Proba } from '../services/pretplata';
 import { prazna } from '../services/sabloni';
 import { tipBeleske } from '../services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService } from '../services/storage';
@@ -15,7 +15,7 @@ import { DugmeSaNazivom } from '../ui/Dugmad';
 import { DugmeGovora, useGovor } from '../ui/Govor';
 import { PanelAkcija } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
-import { smeProbu, useProbe } from '../ui/probe';
+import { potrosi, smeProbu, useProbe, uzProbu } from '../ui/probe';
 import { useTraka } from '../ui/Traka';
 import { akcijeDeljenja, potvrdiKorpu } from '../ui/akcijeBeleske';
 import { B, SIRINA_TEKSTA, stilovi } from '../ui/tema';
@@ -32,14 +32,14 @@ export interface ObrazacProps {
   onIzmena: (izmena: Partial<LokalniPodsetnik>) => void;
   onPodsetnik: () => void;
   /** Pregled onoga što uključuje pretplata. */
-  onPretplata: () => void;
+
 }
 
 export const PRIMER_POSLA = 'Recite na primer: lepak 1200 kg po 95 dinara.';
 export const PRIMER_TERMINA = 'Recite na primer: Jovan Petrović, 064 123 4567, sutra u 10, krečenje.';
 
 /** Ekran za posao i termin. Sve se čuva samo, kao i u beleškama. */
-export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: { uuid: string; korisnik: KorisnikCache | null; onNazad: () => void; onPretplata: () => void }) {
+export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: string; korisnik: KorisnikCache | null; onNazad: () => void }) {
   const ivice = useSafeAreaInsets();
   const [beleska, setBeleska] = useState<LokalniPodsetnik | null>(null);
   const [panel, setPanel] = useState<'jos' | 'podeli' | 'podsetnik' | null>(null);
@@ -78,12 +78,17 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
   const { traka, pokazi, skloni } = useTraka();
   const probe = useProbe();
   const [cuje, setCuje] = useState('');
+  const postaviPodsetnikOvde = async (p: Podsetnik | null) => {
+    setBeleska(b => b && { ...b, meta: { ...b.meta, podsetnik: p } });
+    await upisi();
+    await postaviPodsetnik(uuid, p);
+  };
+  const otvoriPodsetnik = async () => { if (beleska?.meta?.podsetnik || (await smeProbu('podsetnici', uuid))) setPanel('podsetnik'); };
   const primac = useRef<PrimacGovora | null>(null);
   const govori = async () => {
     if (slusa) return void stani();
     const tip = tipBeleske(beleska!);
-    const proba = probaZaGovor(tip)!;
-    const pretplata = await StorageService.imaPretplatu();
+    const proba: Proba = tip;
     if (!(await smeProbu(proba, uuid))) return;
     Keyboard.dismiss();
     skloni();
@@ -92,7 +97,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
     await kreni('obrazac', {
       onPromena: s => setCuje(tip === 'posao' ? s.tekucaStavka : s.tekst.split('\n').filter(Boolean).join(', ')),
       onStavka: t => {
-        if (!pretplata) StorageService.iskoristiProbu(proba, uuid).then(probe.osvezi); // jedan unos troši najviše jednu
+        potrosi(proba, uuid).then(probe.osvezi); // jedan unos troši najviše jednu
         izgovoreno.push(t);
         primac.current?.(t, izgovoreno.join(', '));
       },
@@ -100,10 +105,10 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
         setCuje('');
         const p = prepoznajPodsetnik(t, new Date(), podesavanja());
         if (!p || (await StorageService.getPodsetnik(uuid))?.meta?.podsetnik) return;
-        setBeleska(b => b && { ...b, meta: { ...b.meta, podsetnik: p } });
-        await upisi();
-        await postaviPodsetnik(uuid, p);
-        pokazi('Podsetnik je postavljen.');
+        await uzProbu('podsetnici', async () => {
+          await postaviPodsetnikOvde(p);
+          pokazi('Podsetnik je postavljen.');
+        }, uuid);
       }
     }, pokazi);
   };
@@ -122,7 +127,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
   }, [nazad]);
 
   const termin = beleska && tipBeleske(beleska) === 'zakazano';
-  const opisProba = beleska ? probe.opis(probaZaGovor(tipBeleske(beleska))!) : '';
+  const opisProba = beleska ? probe.opis(tipBeleske(beleska), uuid) : '';
   const deljenje = beleska ? akcijeDeljenja(tipBeleske(beleska), async () => { await upisi(); return StorageService.getPodsetnik(uuid); }) : [];
   return (
     <KeyboardAvoidingView behavior="padding" style={[st.ekran, { paddingTop: ivice.top }]}>
@@ -130,15 +135,15 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
         <DugmeSaNazivom ikona="nazad" naziv="Nazad" onPress={nazad} />
         <Text style={st.naslov} accessibilityRole="header">{beleska ? (termin ? 'Termin' : 'Posao') : ''}</Text>
         <View style={{ flex: 1 }} />
-        <DugmeSaNazivom ikona="zvono" naziv="Podsetnik" aktivno={!!beleska?.meta?.podsetnik} onPress={() => setPanel('podsetnik')} />
+        <DugmeSaNazivom ikona="zvono" naziv="Podsetnik" aktivno={!!beleska?.meta?.podsetnik} onPress={otvoriPodsetnik} />
         <DugmeSaNazivom ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
         <DugmeSaNazivom ikona="jos" naziv="Još" opis="Još opcija" onPress={() => setPanel('jos')} />
       </View>
       {!beleska ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
         <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 }]} keyboardShouldPersistTaps="handled">
           {termin
-            ? <TerminObrazac primac={primac} onPretplata={onPretplata} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />
-            : <PosaoObrazac primac={primac} onPretplata={onPretplata} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={() => setPanel('podsetnik')} />}
+            ? <TerminObrazac primac={primac} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={otvoriPodsetnik} />
+            : <PosaoObrazac primac={primac} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={otvoriPodsetnik} />}
         </ScrollView>
       )}
       {!!beleska && (
@@ -153,11 +158,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
       {panel === 'podsetnik' && beleska && (
         <PanelPodsetnik
           podsetnik={beleska.meta?.podsetnik} termin={termin && rok ? new Date(rok) : null} onZatvori={() => setPanel(null)}
-          onSacuvaj={async p => {
-            setBeleska({ ...beleska, meta: { ...beleska.meta, podsetnik: p } });
-            await upisi();
-            await postaviPodsetnik(uuid, p);
-          }}
+          onSacuvaj={p => { p ? uzProbu('podsetnici', () => postaviPodsetnikOvde(p), uuid) : postaviPodsetnikOvde(null); }}
         />
       )}
       {panel === 'podeli' && beleska && <PanelAkcija naslov="Pošalji ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}

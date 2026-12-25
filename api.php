@@ -157,22 +157,33 @@ function zahtevajAdmina($pdo): array {
 
 const POCETNO_PROBA = 10;
 const NAJVISE_PROBA = 100;
-/** Mogućnosti koje bez pretplate imaju ograničen broj proba. Svaka se broji za sebe. */
-const VRSTE_PROBA = ['posao', 'zakazano', 'slanje', 'pdf'];
+/**
+ * Šta je besplatno, a šta se naplaćuje. Svaka stavka ima svoje pravilo:
+ * -1 je besplatno bez ograničenja, 0 je samo uz pretplatu, a 1 do 100 je broj besplatnih proba.
+ */
+const POCETNA_PRAVILA = [
+    'beleska' => -1, 'zapisnik' => -1, 'lista' => -1, 'nabavka' => -1, 'posao' => POCETNO_PROBA, 'zakazano' => POCETNO_PROBA,
+    'slanje' => POCETNO_PROBA, 'pdf' => POCETNO_PROBA, 'predracun' => 0, 'podsetnici' => -1, 'sabloni' => -1, 'kopija' => -1, 'server' => 0
+];
+
+function ispravnoPravilo($vrsta, $broj): bool {
+    // Čuvanje na serveru je uključeno ili nije, probe tu ne postoje
+    return is_string($vrsta) && isset(POCETNA_PRAVILA[$vrsta]) && is_int($broj) && $broj >= -1 && $broj <= ($vrsta === 'server' ? 0 : NAJVISE_PROBA);
+}
 
 /** Podešavanja koja važe za sve korisnike. Dok ih administrator ne promeni, tabela ne mora ni da postoji. */
 function podesavanjaAplikacije($pdo): array {
-    $probe = array_fill_keys(VRSTE_PROBA, POCETNO_PROBA);
+    $probe = POCETNA_PRAVILA;
     try {
         foreach ($pdo->query("SELECT kljuc, vrednost FROM podesavanja_aplikacije WHERE kljuc LIKE 'proba%'")->fetchAll(PDO::FETCH_KEY_PAIR) as $kljuc => $v) {
             $vrsta = substr($kljuc, 6);
-            if (isset($probe[$vrsta]) && ctype_digit((string)$v)) $probe[$vrsta] = min(NAJVISE_PROBA, (int)$v);
+            if (preg_match('/^-?\d+$/', (string)$v) && ispravnoPravilo($vrsta, (int)$v)) $probe[$vrsta] = (int)$v;
         }
     } catch (\Exception $e) {
         // Tabela se pravi pri prvoj izmeni
     }
-    // probnih_snimanja čitaju verzije do 1.0.28
-    return ["probe" => $probe, "probnih_snimanja" => $probe['posao']];
+    // probnih_snimanja čitaju verzije do 1.0.28, a one ne znaju za "besplatno bez ograničenja"
+    return ["probe" => $probe, "probnih_snimanja" => $probe['posao'] < 0 ? NAJVISE_PROBA : $probe['posao']];
 }
 
 switch ($action) {
@@ -189,9 +200,7 @@ switch ($action) {
         $probe = $input['probe'] ?? (isset($input['probnih_snimanja']) ? ['posao' => $input['probnih_snimanja'], 'zakazano' => $input['probnih_snimanja']] : null);
         if (!is_array($probe) || !$probe) odgovoriGreskom(400, 'Nema podataka za čuvanje.');
         foreach ($probe as $vrsta => $broj) {
-            if (!in_array($vrsta, VRSTE_PROBA, true) || !is_int($broj) || $broj < 0 || $broj > NAJVISE_PROBA) {
-                odgovoriGreskom(400, 'Broj proba mora da bude između 0 i ' . NAJVISE_PROBA . '.');
-            }
+            if (!ispravnoPravilo($vrsta, $broj)) odgovoriGreskom(400, 'Broj proba mora da bude između 1 i ' . NAJVISE_PROBA . '.');
         }
         $pdo->exec("CREATE TABLE IF NOT EXISTS podesavanja_aplikacije (
             kljuc VARCHAR(64) NOT NULL PRIMARY KEY,
@@ -432,6 +441,8 @@ switch ($action) {
         $istek = $user['token_expires_at'] ? new DateTime($user['token_expires_at']) : null;
         $pretplataAktivna = ($user['token_active'] == 1 && $istek && $istek > $sada);
         $iskorisceno = (int)$user['besplatni_unosi_iskorisceno'];
+        // Super admin može čuvanje na serveru da uključi i bez pretplate
+        $cuvaNove = $pretplataAktivna || podesavanjaAplikacije($pdo)['probe']['server'] === -1;
 
         $snimljeni = [];
 
@@ -542,7 +553,7 @@ switch ($action) {
 
             // Nova aplikacija: beleške su neograničene na telefonu, a slanje novih na server je
             // deo pretplate. Stara aplikacija sa Play-a zadržava dosadašnjih 10 besplatnih unosa.
-            if (!$pretplataAktivna && ($novaAplikacija || $iskorisceno >= 10)) {
+            if (!$cuvaNove && ($novaAplikacija || $iskorisceno >= 10)) {
                 continue;
             }
 
@@ -579,7 +590,7 @@ switch ($action) {
 
             $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$pdo->lastInsertId(), "verzija" => $novaVerzija];
             if ($novaVerzija > 1) $pdo->prepare("DELETE FROM obrisane WHERE uuid_lokalni = ?")->execute([$uuid]);
-            if (!$pretplataAktivna) {
+            if (!$cuvaNove) {
                 $iskorisceno++;
             }
 

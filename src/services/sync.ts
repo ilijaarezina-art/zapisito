@@ -1,4 +1,5 @@
-import { podesavanja, procitajProbe, promeniPodesavanja } from './podesavanja';
+import { podesavanja, promeniPodesavanja } from './podesavanja';
+import { procitajPravila } from './pretplata';
 import { StorageService } from './storage';
 
 export const DEFAULT_API_URL = 'https://bookmymusic.rs/zapisito/api.php';
@@ -30,7 +31,7 @@ export const SyncService = {
     osvezeno = Date.now();
     try {
       const r = await fetch(`${DEFAULT_API_URL}?action=podesavanja`);
-      const probe = procitajProbe((await r.json())?.podesavanja?.probe, podesavanja().probe);
+      const probe = procitajPravila((await r.json())?.podesavanja?.probe, podesavanja().probe);
       if (r.ok && JSON.stringify(probe) !== JSON.stringify(podesavanja().probe)) promeniPodesavanja({ probe });
     } catch (e) { osvezeno = 0; }
   },
@@ -63,7 +64,7 @@ async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhron
       return { uspeh: false, poruka: 'Beleške su sačuvane na ovom uređaju. Za rezervnu kopiju se prijavite.' };
     }
 
-    const imaoPretplatu = await StorageService.imaPretplatu();
+    const cuvao = await StorageService.cuvaNaServeru();
     const potvrdjena = [];
     for (const b of await StorageService.getBrisanja(korisnik.id)) {
       const r = await posalji('delete_podsetnik', korisnik.token, { uuid_lokalni: b.uuid, verzija: b.verzija });
@@ -107,16 +108,16 @@ async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhron
     if (podaci.potrebna_prijava) {
       return { uspeh: false, poruka: 'Prijavite se ponovo da bi se beleške čuvale na serveru.', potrebnaPrijava: true };
     }
-    const imaPretplatu = await StorageService.imaPretplatu();
+    const cuva = await StorageService.cuvaNaServeru();
     // Pretplata je upravo aktivirana: pošalji odmah i beleške koje su dosad bile samo na telefonu
     // Isto važi i za tek spojene beleške, da ih drugi uređaj dobije bez čekanja
     const kopija = ranijihKopija + ishod.kopija;
-    if (krug < 3 && ((imaPretplatu && !imaoPretplatu) || ishod.spojeno)) return sinhronizuj(krug + 1, kopija);
+    if (krug < 3 && ((cuva && !cuvao) || ishod.spojeno)) return sinhronizuj(krug + 1, kopija);
     const preostalo = (await StorageService.getZaSlanje(korisnik.id)).length;
     return {
       uspeh: true,
       kopija,
-      poruka: imaPretplatu
+      poruka: cuva
         ? preostalo
           ? `Još ${preostalo} beleški čeka slanje na server. Sačuvane su na ovom uređaju.`
           : 'Sve beleške su sačuvane i na serveru.'

@@ -12,7 +12,7 @@ import {
   Modal,
   Platform
 } from 'react-native';
-import { citajDatum, pisiDatum, POSLE_ISTEKA, pretplataVazi, stanjePretplate } from '../services/pretplata';
+import { citajDatum, pisiDatum, posleIsteka, pretplataVazi, stanjePretplate } from '../services/pretplata';
 import { podesavanja } from '../services/podesavanja';
 import { KorisnikCache, StorageService } from '../services/storage';
 import { DEFAULT_API_URL } from '../services/sync';
@@ -38,7 +38,7 @@ const MESECI = [
 ];
 const DANI_NEDELJE = ['Po', 'Ut', 'Sr', 'Če', 'Pe', 'Su', 'Ne'];
 
-export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
+export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => void; onPravila: () => void }) {
   const [korisnici, setKorisnici] = useState<KorisnikAdminData[]>([]);
   const [ucitava, setUcitava] = useState(true);
   const [osvezava, setOsvezava] = useState(false);
@@ -247,6 +247,9 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
           }
           ListHeaderComponent={
             <View style={{ marginBottom: 18, gap: 10 }}>
+              <TouchableOpacity accessibilityRole="button" style={styles.btnObjasnjenje} onPress={onPravila}>
+                <Text style={styles.btnObjasnjenjeTekst}>Podesi šta je besplatno, a šta se naplaćuje</Text>
+              </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: objasnjenje }} style={styles.btnObjasnjenje} onPress={() => setObjasnjenje(x => !x)}>
                 <Text style={styles.btnObjasnjenjeTekst}>{objasnjenje ? 'Sakrij objašnjenje' : 'Šta korisnik dobija uz pretplatu'}</Text>
               </TouchableOpacity>
@@ -419,7 +422,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
             </View>
 
             <Text style={styles.objasnjenje}>
-              {prekida ? POSLE_ISTEKA : 'Korisnik dobija sve mogućnosti bez ograničenja. Promenu vidi pri sledećem povezivanju sa serverom.'}
+              {prekida ? posleIsteka(podesavanja().probe) : 'Korisnik dobija sve mogućnosti bez ograničenja. Promenu vidi pri sledećem povezivanju sa serverom.'}
             </Text>
 
             {/* Dugme za potvrdu */}

@@ -16,6 +16,7 @@ import { Akcija, PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
 import PanelSablona from '../ui/PanelSablona';
 import { akcijeDeljenja } from '../ui/akcijeBeleske';
+import { smeProbu, uzProbu } from '../ui/probe';
 import Verzija from '../ui/Verzija';
 import { B, pauzaRecima, potvrdi, stilovi } from '../ui/tema';
 
@@ -107,7 +108,7 @@ export default function PocetnaScreen(p: Props) {
   };
   useEffect(() => () => clearTimeout(tajmer.current), []);
 
-  const { redosled, raspored, grupisanje, skupljene, ponudaSklonjena } = usePodesavanja();
+  const { redosled, raspored, grupisanje, skupljene, ponudaSklonjena, probe: pravila } = usePodesavanja();
   const sve = useMemo(() => poredjaj((beleske || []).filter(b => !b.meta?.sablon), redosled), [beleske, redosled]);
   const sabloni = useMemo(() => (beleske || []).filter(b => b.meta?.sablon), [beleske]);
   const { zakacene, ostale } = useMemo(() => {
@@ -128,7 +129,8 @@ export default function PocetnaScreen(p: Props) {
   const izabrana = panel?.uuid ? sve.find(b => b.uuid_lokalni === panel.uuid) : undefined;
   const [visinaDna, setVisinaDna] = useState(31 + ivice.bottom); // dugmad stoje iznad reda sa verzijom
   const zatvoriPanel = () => setPanel(null);
-  const izSablona = async (o: Osnova) => { const b = await StorageService.napraviOd(o); p.onBeleska(b.uuid_lokalni, tipBeleske(b)); };
+  const napravi = async (o: Osnova) => { const b = await StorageService.napraviOd(o); p.onBeleska(b.uuid_lokalni, tipBeleske(b)); };
+  const izSablona = (o: Osnova, moj?: boolean) => (moj ? uzProbu('sabloni', () => napravi(o)) : napravi(o));
 
   const izmeni = async (b: LokalniPodsetnik, m: Parameters<typeof StorageService.azurirajMetu>[1]) => {
     await StorageService.azurirajMetu(b.uuid_lokalni, m);
@@ -164,7 +166,7 @@ export default function PocetnaScreen(p: Props) {
         naziv: b.meta?.zakacena ? 'Otkači sa vrha' : 'Zakači na vrh', ikona: 'zakaci' as const,
         onPress: () => izmeni(b, { zakacena: !b.meta?.zakacena })
       }]),
-      { naziv: 'Podsetnik', ikona: 'zvono', onPress: () => setPanel({ vrsta: 'podsetnik', uuid: b.uuid_lokalni }) },
+      { naziv: 'Podsetnik', proba: 'podsetnici', ikona: 'zvono', onPress: async () => (b.meta?.podsetnik || (await smeProbu('podsetnici', b.uuid_lokalni))) && setPanel({ vrsta: 'podsetnik', uuid: b.uuid_lokalni }) },
       { naziv: 'Boja', ikona: 'boja', onPress: () => setPanel({ vrsta: 'boja', uuid: b.uuid_lokalni }) },
       { naziv: 'Oznake', ikona: 'oznaka', onPress: () => setPanel({ vrsta: 'oznake', uuid: b.uuid_lokalni }) },
       ...akcijeDeljenja(tipBeleske(b), async () => b).map(a => (a.ikona === 'sablon' ? { ...a, onPress: async () => { await a.onPress(); ucitaj(); } } : a)),
@@ -228,7 +230,7 @@ export default function PocetnaScreen(p: Props) {
 
   const prazno = beleske && !zakacene.length && !ostale.length;
   const ponuda = licenca === undefined || prikaz !== 'beleske' || pretraga || potrebnaPrijava ? null : ponudaPretplate(
-    licenca, { beleski: sve.length, poslova: sve.filter(b => tipBeleske(b) === 'posao').length }, ponudaSklonjena
+    licenca, { beleski: sve.length, poslova: sve.filter(b => tipBeleske(b) === 'posao').length }, ponudaSklonjena, new Date(), pravila
   );
   const filtrirano = !!(pretraga.trim() || oznaka || samoPodsetnici);
 
@@ -348,7 +350,10 @@ export default function PocetnaScreen(p: Props) {
       {panel?.vrsta === 'podsetnik' && izabrana && (
         <PanelPodsetnik
           podsetnik={izabrana.meta?.podsetnik} termin={tipBeleske(izabrana) === 'zakazano' && izabrana.rok_datum ? new Date(izabrana.rok_datum) : null}
-          onSacuvaj={async x => { await postaviPodsetnik(izabrana.uuid_lokalni, x); await ucitaj(); sinhronizuj(); }} onZatvori={zatvoriPanel}
+          onSacuvaj={async x => {
+            const upisi = async () => { await postaviPodsetnik(izabrana.uuid_lokalni, x); await ucitaj(); sinhronizuj(); };
+            await (x ? uzProbu('podsetnici', upisi, izabrana.uuid_lokalni) : upisi());
+          }} onZatvori={zatvoriPanel}
         />
       )}
       {panel?.vrsta === 'akcije' && izabrana && (

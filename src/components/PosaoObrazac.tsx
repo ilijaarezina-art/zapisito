@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { dopuniPosao, parsirajTekst } from '../services/parser';
-import { PdfService } from '../services/pdfService';
+import { podeliPdf } from '../services/datoteke';
+import { htmlPredracuna, nazivFajla } from '../services/dokumenti';
 import { citajBroj, novaStavka } from '../services/pregled';
 import { LokalniPodsetnik, StavkaSpecifikacije, StorageService } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
 import { ObrazacProps, Polje, PRIMER_POSLA } from '../screens/ObrazacScreen';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
-import PanelPretplate from '../ui/PanelPretplate';
+import { smeProbu, useProbe, uzProbu } from '../ui/probe';
 import { B, potvrdi, stilovi } from '../ui/tema';
 
 const KATALOG = [
@@ -49,7 +50,7 @@ function pocetneStavke(b: LokalniPodsetnik): Stavka[] {
 
 const cifra = (n: number) => n.toLocaleString('sr-RS');
 
-export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata, primac }: ObrazacProps) {
+export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: ObrazacProps) {
   const [o, setO] = useState(() => ({
     naslov: beleska.naslov || beleska.opis_zadatka || '',
     valuta: beleska.valuta || ('RSD' as const),
@@ -109,12 +110,10 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata,
     setGreska(druga && imaCenu ? { gde: 'stavke', tekst: `Izgovorili ste cenu u ${r.valuta === 'EUR' ? 'evrima' : 'dinarima'}, a ovaj posao je u ${r.valuta === 'EUR' ? 'dinarima' : 'evrima'}. Proverite poslednju cenu.` } : null);
   };
 
-  const [pretplata, setPretplata] = useState<boolean | null>(null);
-  const [ponuda, setPonuda] = useState(false);
-  useEffect(() => { StorageService.imaPretplatu().then(ima => setPretplata(ima && !!korisnik)); }, [korisnik]);
+  const probe = useProbe();
 
   const pdf = async () => {
-    if (!(korisnik && (await StorageService.imaPretplatu()))) return setPonuda(true);
+    if (!(await smeProbu('predracun', beleska.uuid_lokalni))) return;
     const { naslov, stavke } = oRef.current;
     if (!naslov.trim()) return upozori('naslov', 'Upišite naziv posla. On stoji na vrhu predračuna.');
     if (!stavke.some(upisana)) return upozori(stavke[0]?.id || 'stavke', 'Upišite bar jedan materijal ili rad, pa napravite predračun.');
@@ -126,7 +125,9 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata,
     setPraviPdf(true);
     try {
       await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u dokument
-      await PdfService.generisiIDeliPdf({ ...beleska, ...zaCuvanje(oRef.current) }, korisnik);
+      const posao = { ...beleska, ...zaCuvanje(oRef.current) };
+      await uzProbu('predracun', () => podeliPdf(htmlPredracuna(posao, korisnik?.ime || korisnik?.korisnicko_ime || ''), nazivFajla(posao, 'pdf')), beleska.uuid_lokalni);
+      probe.osvezi();
     } catch (e: any) {
       Alert.alert('PDF nije napravljen', e?.message || 'Pokušajte ponovo.');
     } finally {
@@ -195,14 +196,8 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata,
       </View>
 
       <Polje naziv="Napomene za klijenta" value={o.napomene} onChangeText={napomene => promeni({ napomene })} multiline />
-      <Dugme tekst={praviPdf ? 'Pravi se PDF...' : pretplata === false ? 'Predračun u PDF-u (uz pretplatu)' : 'Napravi predračun u PDF-u'} onemoguceno={praviPdf} onPress={pdf} />
-      {ponuda && (
-        <PanelPretplate
-          naslov="Predračun u PDF-u je deo pretplate"
-          tekst="Klijentu šaljete uredan predračun sa stavkama, PDV-om i ukupnim iznosom. Posao je već sačuvan, a možete da ga pošaljete i kao tekst."
-          onVise={onPretplata} onZatvori={() => setPonuda(false)}
-        />
-      )}
+      <Dugme tekst={praviPdf ? 'Pravi se PDF...' : 'Napravi predračun u PDF-u'} onemoguceno={praviPdf} onPress={pdf} />
+      {!!probe.opis('predracun', beleska.uuid_lokalni) && <Text style={st.nazivPolja}>{probe.opis('predracun', beleska.uuid_lokalni)}</Text>}
     </View>
   );
 }

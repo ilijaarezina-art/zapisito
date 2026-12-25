@@ -98,3 +98,12 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Diktat: drugi dodir na „Zaustavi“ čeka isto gašenje; mikrofon koji se ne javi otvara se ponovo; posle 2 minuta tišine se gasi uz poruku. Android: Google-ov servis ako podrazumevani nije on.
 - Probe: `Proba` = posao, zakazano, slanje, pdf; svaka ima svoj brojač i svoj broj (početno 10), menja ih super admin u Podešavanjima. Troši se tek kad radnja uspe. Predračun ostaje samo uz pretplatu.
 - Stanje proba piše samo u „Nalog i pretplata“ i na mestu gde se troši. Ne vraćati isti ispis na druga mesta.
+
+## 1.0.30: super admin sam određuje šta je besplatno, a šta se naplaćuje
+
+- Ekran „Besplatno i pretplata“ (`PravilaScreen`), iz Podešavanja i iz Administracije. Svaka stavka ima svoje pravilo: Besplatno, Probe (1 do 100) ili Pretplata.
+- Pravilo je jedan broj (`pretplata.ts`, `api.php`): -1 besplatno, 0 pretplata, 1 do 100 broj proba. Početne vrednosti moraju da budu iste na oba mesta. Nova mogućnost se dodaje u `pocetneProbe`, `MOGUCNOSTI`, `TEKST` i `POCETNA_PRAVILA`.
+- Svako korišćenje ide kroz `smeProbu`, `uzProbu` ili `potrosi` (`ui/probe.ts`). Beleška koja je potrošila probu ostaje otključana, osim ako se stavka prebaci na „Pretplata“.
+- Kucanje, vraćanje iz kopije i podsetnici koji su već postavljeni nikad se ne zaključavaju.
+- Čuvanje na serveru nema probe, a pravilo sprovodi i sam server u `sync`. Ostala pravila se proveravaju na uređaju.
+- Admin šalje samo izmenjene stavke, da ne pregazi izmenu sa drugog uređaja.

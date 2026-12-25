@@ -3,7 +3,8 @@ import { Platform } from 'react-native';
 import { BeleskeBaza } from './beleskeBaza';
 import { novaStavka, stavkeIzTeksta } from './pregled';
 import { Brisanje, OdgovorSync, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
-import { pretplataVazi, Proba } from './pretplata';
+import { podesavanja } from './podesavanja';
+import { BESPLATNO, pretplataVazi, PROBE, Proba } from './pretplata';
 import { isto, saOznakama, slika, Slika, spoji } from './spajanje';
 import { parsirajTekst } from './parser';
 import type { Podsetnik } from './podsetnikLogika';
@@ -269,7 +270,7 @@ export const StorageService = {
 
   // ---------------- Sinhronizacija ----------------
   async getZaSlanje(korisnikId: number): Promise<LokalniPodsetnik[]> {
-    return zaSlanje(await sveSaTelefona(), korisnikId, await this.imaPretplatu());
+    return zaSlanje(await sveSaTelefona(), korisnikId, await this.cuvaNaServeru());
   },
 
   async getBrisanja(korisnikId: number): Promise<Brisanje[]> {
@@ -345,10 +346,15 @@ export const StorageService = {
   async imaPretplatu(): Promise<boolean> {
     return pretplataVazi(await this.getLicenca());
   },
+  /** Nove beleške idu na server uz pretplatu, ili svima ako je super admin tako odredio. */
+  async cuvaNaServeru(): Promise<boolean> {
+    return podesavanja().probe.server === BESPLATNO || this.imaPretplatu();
+  },
 
-  /** Potrošene probe, svaka mogućnost za sebe. Kod posla i termina su to oznake beležaka. */
+  /** Potrošene probe, svaka mogućnost za sebe. Gde proba važi za jednu belešku, to su oznake beležaka. */
   async getProbe(): Promise<Record<Proba, string[]>> {
-    return { posao: [], zakazano: [], slanje: [], pdf: [], ...(await citajJson<Partial<Record<Proba, string[]>>>(STORAGE_KEYS.PROBE, {})) };
+    const p = await citajJson<Partial<Record<Proba, string[]>>>(STORAGE_KEYS.PROBE, {});
+    return Object.fromEntries(PROBE.map(k => [k, p[k] || []])) as Record<Proba, string[]>;
   },
   async iskoristiProbu(k: Proba, oznaka: string): Promise<void> {
     return redom(async () => {

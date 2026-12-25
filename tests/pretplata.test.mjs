@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MOGUCNOSTI, NAZIV_PROBE, opisProbe, ostaloProba, pocetneProbe, ponudaPretplate, pretplataVazi, PROBE, probaZaGovor, puta, smeUzProbu, stanjePretplate, zakljucano } from '../src/services/pretplata.ts';
+import { imaProbe, ispravnoPravilo, MOGUCNOSTI, opisProbe, ostaloProba, pocetneProbe, ponudaPretplate, posleIsteka, pretplataVazi, PROBE, procitajPravila, puta, smeUzProbu, stanjePretplate, zakljucano } from '../src/services/pretplata.ts';
 const s = new Date(2026, 11, 23, 14);
 const l = (token_expires_at, token_active = 1) => ({ token_expires_at, token_active });
 test('stanje pretplate', () => {
@@ -19,9 +19,10 @@ test('iskljucena ili neispravna pretplata ne vazi', () => {
 });
 test('pregled: svaka mogucnost je zaseban red i svaka proba je tu tacno jednom', () => {
   const sve = MOGUCNOSTI.flatMap(g => g.stavke);
-  assert.deepEqual(sve.map(m => m.besplatno).filter(b => typeof b === 'string').sort(), [...PROBE].sort());
+  assert.deepEqual(sve.map(m => m.kljuc).filter(Boolean).sort(), [...PROBE].sort());
   assert.equal(new Set(MOGUCNOSTI.flatMap(g => g.stavke.map(m => g.grupa + m.naziv))).size, sve.length);
-  assert.ok(sve.some(m => m.besplatno === true) && sve.some(m => m.besplatno === false));
+  assert.equal(sve.filter(m => !m.kljuc).length, 1); // kucanje je uvek besplatno
+  assert.ok(sve.every(m => !m.kljuc || !imaProbe(m.kljuc) || m.proba));
   assert.deepEqual([1, 2, 10, 21].map(puta), ['1 put', '2 puta', '10 puta', '21 put']);
 });
 test('ponuda pretplate', () => {
@@ -35,13 +36,36 @@ test('ponuda pretplate', () => {
   assert.ok(ponudaPretplate(null, broj(5), s.getTime() - 31 * dan, s));
 });
 test('svaka proba ima svoj brojac', () => {
-  assert.deepEqual(pocetneProbe(), { posao: 10, zakazano: 10, slanje: 10, pdf: 10 });
+  const { posao, zakazano, slanje, pdf, predracun, beleska, server } = pocetneProbe();
+  assert.deepEqual([posao, zakazano, slanje, pdf, predracun, beleska, server], [10, 10, 10, 10, 0, -1, 0]);
   const p = n => Array.from({ length: n }, (_, i) => 'u' + i);
   assert.equal(ostaloProba([], 10), 10); assert.equal(ostaloProba(['a', 'a'], 10), 9); assert.equal(ostaloProba(p(12), 10), 0);
   assert.equal(smeUzProbu(p(9), 10), true); assert.equal(smeUzProbu(p(10), 10), false); assert.equal(smeUzProbu([], 0), false);
   assert.equal(smeUzProbu(p(10), 10, 'u2'), true); // posao koji je vec potrosio probu
-  assert.deepEqual(['posao', 'zakazano', 'beleska', 'nabavka'].map(probaZaGovor), ['posao', 'zakazano', null, null]);
   assert.deepEqual([10, 3, 1, 0].map(n => opisProbe('slanje', n)), ['Još 10 besplatnih slanja', 'Još 3 besplatna slanja', 'Još 1 besplatno slanje', 'Uz pretplatu']);
   assert.equal(opisProbe('pdf', 2), 'Još 2 besplatna PDF-a'); assert.match(opisProbe('posao', 5), /^Još 5 poslova/); assert.match(opisProbe('zakazano', 1), /^Još 1 termin /);
-  for (const k of PROBE) { assert.match(zakljucano(k, 10).naslov, /deo pretplate/); assert.match(zakljucano(k, 10).tekst, /\(10\)/); assert.doesNotMatch(zakljucano(k, 0).tekst, /Iskoristili/); assert.ok(NAZIV_PROBE[k]); }
+  for (const k of PROBE) { assert.match(zakljucano(k, 10).naslov, /deo pretplate/); assert.match(zakljucano(k, 10).tekst, /\(10\)/); assert.doesNotMatch(zakljucano(k, 0).tekst, /Iskoristili/); }
+});
+test('pravila: besplatno, probe ili pretplata', () => {
+  const mnogo = Array.from({ length: 500 }, (_, i) => 'u' + i);
+  assert.equal(smeUzProbu(mnogo, -1), true); assert.equal(opisProbe('pdf', ostaloProba(mnogo, -1)), '');
+  assert.equal(smeUzProbu(['a'], 0, 'a'), false); // super admin je zakljucao: ni ranija proba vise ne vazi
+  for (const k of PROBE) {
+    assert.deepEqual([-1, 0, 1, 100].map(n => ispravnoPravilo(k, n)), [true, true, k !== 'server', k !== 'server'], k);
+    for (const n of [-2, 101, 1.5, '5', null, undefined, NaN]) assert.equal(ispravnoPravilo(k, n), false);
+    for (const n of [1, 3, 5]) if (imaProbe(k)) assert.match(opisProbe(k, n), new RegExp(`^Još ${n} [a-zčćšđž]{4}`));
+  }
+});
+test('procitana pravila: neispravno i nepoznato se preskace', () => {
+  const p = procitajPravila({ posao: -1, pdf: 101, server: 5, slanje: 0, hak: 3 }, pocetneProbe());
+  assert.deepEqual([p.posao, p.pdf, p.server, p.slanje, p.hak], [-1, 10, 0, 0, undefined]);
+  assert.deepEqual(procitajPravila(null, pocetneProbe()), pocetneProbe()); assert.deepEqual(Object.keys(p).sort(), [...PROBE].sort());
+});
+test('ponuda ne nudi ono sto je vec besplatno', () => {
+  const broj = { beleski: 9, poslova: 2 }, p = x => ({ ...pocetneProbe(), ...x });
+  assert.match(ponudaPretplate(null, broj, 0, s, p({ predracun: -1 })).naslov, /telefonu i računaru/);
+  assert.equal(ponudaPretplate(null, broj, 0, s, p({ predracun: -1, server: -1 })), null);
+  assert.equal(ponudaPretplate(l('2026-12-01 23:59:59'), broj, 0, s, Object.fromEntries(PROBE.map(k => [k, -1]))), null);
+  assert.doesNotMatch(ponudaPretplate(l('2026-12-01 23:59:59'), broj, 0, s, p({ server: -1 })).tekst, /serveru/);
+  assert.notEqual(posleIsteka(p({})), posleIsteka(p({ server: -1 })));
 });

@@ -3,13 +3,15 @@ import { Alert, KeyboardAvoidingView, ScrollView, Text, TextInput, View } from '
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { izaberiFajl, sacuvajFajl } from '../services/datoteke';
 import { izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
+import { usePodesavanja } from '../services/podesavanja';
 import { uskladiPodsetnike } from '../services/podsetnici';
 import { uKorpi } from '../services/pregled';
-import { pretplataVazi, stanjePretplate } from '../services/pretplata';
+import { BESPLATNO, pretplataVazi, stanjePretplate } from '../services/pretplata';
 import { KorisnikCache, LicencaCache, StorageService } from '../services/storage';
 import { SyncService } from '../services/sync';
 import { Dugme, DugmeIkona } from '../ui/Dugmad';
 import PregledPretplate from '../ui/PregledPretplate';
+import { uzProbu } from '../ui/probe';
 import { B, potvrdi, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onOdjava, onPromena }: {
@@ -40,16 +42,16 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
     try { await radi(); } catch (e: any) { Alert.alert('Nije uspelo', e?.message || 'Pokušajte ponovo.'); }
   };
   const dan = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const izveziTekst = uz(async () => {
+  const izveziTekst = uz(() => uzProbu('kopija', async () => {
     const sve = (await StorageService.getSviPodsetnici()).filter(b => !uKorpi(b) && !b.meta?.sablon);
-    if (!sve.length) return Alert.alert('Nema beležaka', 'Prvo zapišite nešto.');
+    if (!sve.length) { Alert.alert('Nema beležaka', 'Prvo zapišite nešto.'); return false; }
     await sacuvajFajl(`ZapisiTo ${dan()}.txt`, izvozTeksta(sve), 'txt');
-  });
-  const napravi = uz(async () => {
+  }));
+  const napravi = uz(() => uzProbu('kopija', async () => {
     const sve = await StorageService.getSviPodsetnici();
-    if (!sve.length) return Alert.alert('Nema beležaka', 'Prvo zapišite nešto.');
+    if (!sve.length) { Alert.alert('Nema beležaka', 'Prvo zapišite nešto.'); return false; }
     await sacuvajFajl(`ZapisiTo kopija ${dan()}.json`, napraviKopiju(sve), 'json');
-  });
+  }));
   const vrati = uz(async () => {
     const sadrzaj = await izaberiFajl();
     if (sadrzaj == null) return;
@@ -91,6 +93,8 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
   };
 
   const vazi = pretplataVazi(licenca);
+  const { probe } = usePodesavanja();
+  const naServeru = vazi || probe.server === BESPLATNO;
   const stanje = stanjePretplate(licenca);
   const polje = (naziv: string, v: string, set: (x: string) => void, jos: object = {}) => (
     <View style={st.polje}>
@@ -111,14 +115,14 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
             <Text style={st.podnaslov}>{!korisnik ? 'Koristite besplatnu verziju' : stanje.naziv}</Text>
             <Text style={st.tekst}>
               {!korisnik
-                ? 'Beleške se čuvaju na ovom uređaju, bez ograničenja i bez naloga. Nalog vam treba samo za pretplatu.'
-                : vazi
+                ? 'Beleške se čuvaju na ovom uređaju, bez ograničenja i bez naloga.' + (naServeru ? ' Sa besplatnim nalogom se čuvaju i na serveru.' : ' Nalog vam treba samo za pretplatu.')
+                : naServeru
                   ? `${stanje.opis} Beleške se čuvaju na ovom uređaju i na serveru.`
                   : `${stanje.opis} Nove beleške se čuvaju samo na ovom uređaju, bez ograničenja broja.`}
             </Text>
             {!!poruka && <Text style={st.tekst} accessibilityLiveRegion="polite">{poruka}</Text>}
             {korisnik
-              ? <Dugme tekst={vazi ? (radi ? 'Čuva se...' : 'Sačuvaj na server sada') : (radi ? 'Proverava se...' : 'Proveri pretplatu')} onemoguceno={radi} vrsta="sporedno" onPress={sacuvajNaServer} />
+              ? <Dugme tekst={naServeru ? (radi ? 'Čuva se...' : 'Sačuvaj na server sada') : (radi ? 'Proverava se...' : 'Proveri pretplatu')} onemoguceno={radi} vrsta="sporedno" onPress={sacuvajNaServer} />
               : <Dugme tekst="Prijava ili registracija" onPress={onPrijava} />}
           </View>
 

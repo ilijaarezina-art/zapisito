@@ -6,7 +6,7 @@ import { osnovaOd, prazna } from '../services/sabloni';
 import { LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
 import { DANA_U_KORPI } from '../services/pregled';
 import type { Akcija } from './Panel';
-import { uzProbu } from './probe';
+import { smeProbu, uzProbu } from './probe';
 import { potvrdi } from './tema';
 
 /** Sa ekrana beleške korpa vraća na početni ekran, pa se prvo kaže gde beleška ide. */
@@ -28,7 +28,8 @@ export function akcijeDeljenja(tip: TipBeleske, daj: () => Promise<LokalniPodset
     ...(tip === 'posao' ? [] : [{ naziv: 'Napravi PDF', opis: 'Za štampu ili slanje', proba: 'pdf' as const, ikona: 'dokument' as const, onPress: uz(b => uzProbu('pdf', () => podeliPdf(htmlBeleske(b), nazivFajla(b, 'pdf')))) }]),
     ...(tip === 'beleska' ? [] : [{ naziv: 'Pošalji na WhatsApp', proba: 'slanje' as const, ikona: 'poruka' as const, onPress: uz(b => uzProbu('slanje', () => posaljiPoruku(b))) }]),
     {
-      naziv: 'Sačuvaj kao šablon', opis: 'Isti raspored za sledeći put', ikona: 'sablon', onPress: uz(async b => {
+      naziv: 'Sačuvaj kao šablon', opis: 'Isti raspored za sledeći put', proba: 'sabloni', ikona: 'sablon', onPress: uz(async b => {
+        if (!(await smeProbu('sabloni'))) return; // probu troši tek beleška iz šablona
         const o = osnovaOd(b);
         await StorageService.napraviOd({ ...o, naslov: b.naslov || b.stavke?.find(s => s.opis.trim())?.opis || 'Šablon', meta: { ...o.meta, sablon: true } });
         Alert.alert('Šablon je sačuvan', 'Naći ćete ga na početnom ekranu, pod „Novo“.');

@@ -17,6 +17,7 @@ import BeleskaScreen from './src/screens/BeleskaScreen';
 import NalogScreen from './src/screens/NalogScreen';
 import ObrazacScreen from './src/screens/ObrazacScreen';
 import PodesavanjaScreen from './src/screens/PodesavanjaScreen';
+import PravilaScreen from './src/screens/PravilaScreen';
 import PocetnaScreen from './src/screens/PocetnaScreen';
 import { Dugme, DugmeIkona } from './src/ui/Dugmad';
 import { B, jeTamna, stilovi } from './src/ui/tema';
@@ -28,7 +29,8 @@ type Ekran =
   | { ime: 'nalog' }
   | { ime: 'podesavanja' }
   | { ime: 'prijava' }
-  | { ime: 'admin' };
+  | { ime: 'admin' }
+  | { ime: 'pravila'; iz: 'admin' | 'podesavanja' };
 
 const POCETNA: Ekran = { ime: 'pocetna' };
 
@@ -150,13 +152,14 @@ export default function App() {
       {!naVrhu && (
         <View key={redni} style={[StyleSheet.absoluteFill, st.koren]}>
           {ekran.ime === 'beleska' && <BeleskaScreen uuid={ekran.uuid} onNazad={naPocetnu} />}
-          {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} onPretplata={naNalog} />}
+          {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} />}
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}
-          {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} />}
+          {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'podesavanja' })} />}
           {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); naPocetnu(); }} onNazad={naPocetnu} />}
-          {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} />}
+          {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'admin' })} />}
+          {ekran.ime === 'pravila' && korisnik && <PravilaScreen korisnik={korisnik} onNazad={() => idiNa({ ime: ekran.iz })} />}
         </View>
       )}
       {brava.panel && <PanelPretplate {...brava.panel} onVise={naNalog} onZatvori={brava.zatvori} />}

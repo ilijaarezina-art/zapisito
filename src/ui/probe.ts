@@ -12,7 +12,12 @@ export function useProbe() {
     setPotroseno(ima ? null : p);
   }, []);
   useEffect(() => { osvezi(); }, [osvezi]);
-  return { osvezi, potroseno, opis: (k: Proba) => (potroseno ? opisProbe(k, ostaloProba(potroseno[k], probe[k])) : '') };
+  /** Uz `uuid` ne piše ništa ako je ta beleška već potrošila probu, jer je onda otključana. */
+  const opis = (k: Proba, uuid?: string | null) => {
+    if (!potroseno || (uuid && probe[k] > 0 && potroseno[k].includes(uuid))) return '';
+    return opisProbe(k, ostaloProba(potroseno[k], probe[k]));
+  };
+  return { osvezi, potroseno, opis };
 }
 
 let javi: ((k: Proba | null) => void) | null = null;
@@ -30,8 +35,12 @@ export async function smeProbu(k: Proba, uuid?: string): Promise<boolean> {
   return false;
 }
 
-/** Proverava da li sme, uradi, i tek kad uspe potroši jednu probu. `radi` vraća false ako je korisnik odustao. */
-export async function uzProbu(k: Proba, radi: () => unknown) {
-  if (!(await smeProbu(k)) || (await radi()) === false) return;
-  if (!(await StorageService.imaPretplatu())) await StorageService.iskoristiProbu(k, `${Date.now()}`);
+/** Upisuje iskorišćenu probu. Uz pretplatu i za ono što je besplatno ne broji ništa. */
+export async function potrosi(k: Proba, oznaka = `${Date.now()}`) {
+  if (podesavanja().probe[k] > 0 && !(await StorageService.imaPretplatu())) await StorageService.iskoristiProbu(k, oznaka);
+}
+
+/** Proverava da li sme, uradi, i tek kad uspe potroši jednu probu. `radi` vraća false ako je korisnik odustao. Ista beleška troši najviše jednu. */
+export async function uzProbu(k: Proba, radi: () => unknown, uuid?: string) {
+  if ((await smeProbu(k, uuid)) && (await radi()) !== false) await potrosi(k, uuid);
 }

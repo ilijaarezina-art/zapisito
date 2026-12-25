@@ -4,15 +4,18 @@ import { Osnova, osnovaOd, UGRADJENI } from '../services/sabloni';
 import type { LokalniPodsetnik } from '../services/storage';
 import { DugmeIkona } from './Dugmad';
 import { Panel } from './Panel';
+import { useProbe } from './probe';
 import { B, stilovi } from './tema';
 
 export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZatvori }: {
   moji: LokalniPodsetnik[];
   onPrazna: () => void;
-  onIzaberi: (o: Osnova) => void;
+  /** `moj` je šablon koji je korisnik sam sačuvao. */
+  onIzaberi: (o: Osnova, moj?: boolean) => void;
   onObrisi: (s: LokalniPodsetnik) => void;
   onZatvori: () => void;
 }) {
+  const opis = useProbe().opis('sabloni');
   const red = (kljuc: string, naziv: string, opis: string, onPress: () => void, brisi?: () => void) => (
     <View key={kljuc} style={st.red}>
       <Pressable accessibilityRole="button" accessibilityLabel={naziv} onPress={() => { onZatvori(); onPress(); }} style={({ pressed }) => [st.dodir, pressed && { opacity: 0.55 }]}>
@@ -27,7 +30,8 @@ export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZa
       {red('prazna', 'Beleška', 'Slobodan tekst', onPrazna)}
       {UGRADJENI.map(s => red(s.naziv, s.naziv, s.opis, () => onIzaberi(s.napravi(new Date()))))}
       {moji.length > 0 && <Text style={st.odeljak}>Moji šabloni</Text>}
-      {moji.map(s => red(s.uuid_lokalni, s.naslov || 'Šablon', (s.stavke || []).map(x => x.opis).filter(Boolean).join(', '), () => onIzaberi(osnovaOd(s)), () => onObrisi(s)))}
+      {moji.length > 0 && !!opis && <Text style={st.opis}>{opis}</Text>}
+      {moji.map(s => red(s.uuid_lokalni, s.naslov || 'Šablon', (s.stavke || []).map(x => x.opis).filter(Boolean).join(', '), () => onIzaberi(osnovaOd(s), true), () => onObrisi(s)))}
     </Panel>
   );
 }

@@ -21,73 +21,100 @@ function oblik(n: number, jedan: string, dva: string, pet: string): string {
   return d >= 2 && d <= 4 && (s < 12 || s > 14) ? dva : pet;
 }
 
-/** Mogućnosti koje bez pretplate imaju ograničen broj proba. Svaka se broji za sebe. */
-export type Proba = 'posao' | 'zakazano' | 'slanje' | 'pdf';
-export const PROBE: Proba[] = ['posao', 'zakazano', 'slanje', 'pdf'];
-/** Broj proba određuje super admin, a dok server ne odgovori važi ovaj. */
+// ---------------- Pravila: šta je besplatno, a šta se naplaćuje ----------------
+
+/** Sve što super admin može da podesi, svaka stavka za sebe. */
+export type Proba = 'beleska' | 'zapisnik' | 'lista' | 'nabavka' | 'posao' | 'zakazano' | 'slanje' | 'pdf' | 'predracun' | 'podsetnici' | 'sabloni' | 'kopija' | 'server';
+/** Pravilo je broj: -1 je besplatno bez ograničenja, 0 je samo uz pretplatu, a 1 do 100 je broj besplatnih proba. */
+export type Pravila = Record<Proba, number>;
+export const BESPLATNO = -1;
+export const UZ_PRETPLATU = 0;
 export const POCETNO_PROBA = 10;
 export const NAJVISE_PROBA = 100;
-export const pocetneProbe = (): Record<Proba, number> => ({ posao: POCETNO_PROBA, zakazano: POCETNO_PROBA, slanje: POCETNO_PROBA, pdf: POCETNO_PROBA });
 
-export const NAZIV_PROBE: Record<Proba, string> = {
-  posao: 'Popunjavanje posla govorom',
-  zakazano: 'Popunjavanje termina govorom',
-  slanje: 'Slanje beleške ili spiska drugima (Viber, WhatsApp, mejl)',
-  pdf: 'Beleška ili spisak kao PDF, za štampu ili slanje'
-};
+/** Važi dok server ne odgovori. Iste vrednosti su i u api.php. */
+export const pocetneProbe = (): Pravila => ({
+  beleska: BESPLATNO, zapisnik: BESPLATNO, lista: BESPLATNO, nabavka: BESPLATNO, posao: POCETNO_PROBA, zakazano: POCETNO_PROBA,
+  slanje: POCETNO_PROBA, pdf: POCETNO_PROBA, predracun: UZ_PRETPLATU, podsetnici: BESPLATNO, sabloni: BESPLATNO, kopija: BESPLATNO, server: UZ_PRETPLATU
+});
+export const PROBE = Object.keys(pocetneProbe()) as Proba[];
+/** Čuvanje na serveru je uključeno ili nije, pa probe tu nemaju smisla. */
+export const imaProbe = (k: Proba) => k !== 'server';
+export const ispravnoPravilo = (k: Proba, n: unknown): n is number =>
+  Number.isInteger(n) && (n as number) >= BESPLATNO && (n as number) <= (imaProbe(k) ? NAJVISE_PROBA : UZ_PRETPLATU);
+/** Ispravna pravila iz odgovora servera ili sa uređaja; za ostalo ostaje dosadašnje. */
+export const procitajPravila = (x: any, dosad: Pravila): Pravila =>
+  Object.fromEntries(PROBE.map(k => [k, ispravnoPravilo(k, x?.[k]) ? x[k] : dosad[k]])) as Pravila;
 
-export interface Mogucnost { naziv: string; /** Bez pretplate: da, ne, ili samo određen broj puta. */ besplatno: boolean | Proba }
-/** Jedino mesto na kome piše šta je besplatno, a šta pretplata. Isto vide korisnik i administrator. */
+/** `kljuc` je null za ono što je uvek besplatno i ne podešava se. `proba` kaže administratoru šta troši jednu probu. */
+export interface Mogucnost { naziv: string; kljuc: Proba | null; proba?: string }
+/** Jedino mesto na kome piše koje mogućnosti postoje. Isti spisak vide korisnik i administrator. */
 export const MOGUCNOSTI: { grupa: string; stavke: Mogucnost[] }[] = [
-  { grupa: 'Upisivanje kucanjem', stavke: [{ naziv: 'Sve vrste unosa, bez ograničenja', besplatno: true }] },
+  { grupa: 'Upisivanje kucanjem', stavke: [{ naziv: 'Sve vrste unosa, bez ograničenja', kljuc: null }] },
   {
     grupa: 'Upisivanje govorom', stavke: [
-      { naziv: 'Beleška', besplatno: true }, { naziv: 'Zapisnik', besplatno: true }, { naziv: 'Lista', besplatno: true }, { naziv: 'Nabavka', besplatno: true },
-      { naziv: 'Posao', besplatno: 'posao' }, { naziv: 'Termin', besplatno: 'zakazano' }
+      { naziv: 'Beleška', kljuc: 'beleska', proba: 'jedna beleška' }, { naziv: 'Zapisnik', kljuc: 'zapisnik', proba: 'jedan zapisnik' },
+      { naziv: 'Lista', kljuc: 'lista', proba: 'jedna lista' }, { naziv: 'Nabavka', kljuc: 'nabavka', proba: 'jedna nabavka' },
+      { naziv: 'Posao', kljuc: 'posao', proba: 'jedan posao' }, { naziv: 'Termin', kljuc: 'zakazano', proba: 'jedan termin' }
     ]
   },
   {
     grupa: 'Slanje i štampa', stavke: [
-      { naziv: NAZIV_PROBE.slanje, besplatno: 'slanje' }, { naziv: NAZIV_PROBE.pdf, besplatno: 'pdf' },
-      { naziv: 'Predračun za klijenta u PDF-u, sa cenama i PDV-om', besplatno: false }
+      { naziv: 'Slanje beleške ili spiska drugima (Viber, WhatsApp, mejl)', kljuc: 'slanje', proba: 'jedno slanje' },
+      { naziv: 'Beleška ili spisak kao PDF, za štampu ili slanje', kljuc: 'pdf', proba: 'jedan PDF' },
+      { naziv: 'Predračun za klijenta u PDF-u, sa cenama i PDV-om', kljuc: 'predracun', proba: 'predračun za jedan posao' }
     ]
   },
-  { grupa: 'Organizacija', stavke: [{ naziv: 'Podsetnici', besplatno: true }, { naziv: 'Šabloni', besplatno: true }] },
+  {
+    grupa: 'Organizacija', stavke: [
+      { naziv: 'Podsetnici', kljuc: 'podsetnici', proba: 'podsetnik na jednoj belešci' }, { naziv: 'Moji šabloni', kljuc: 'sabloni', proba: 'jedna beleška iz šablona' }
+    ]
+  },
   {
     grupa: 'Čuvanje', stavke: [
-      { naziv: 'Rezervna kopija u fajl', besplatno: true }, { naziv: 'Automatsko čuvanje na serveru', besplatno: false },
-      { naziv: 'Iste beleške na telefonu i računaru', besplatno: false }
+      { naziv: 'Rezervna kopija i izvoz svih beležaka u fajl', kljuc: 'kopija', proba: 'jedan napravljen fajl' },
+      { naziv: 'Čuvanje na serveru, sa istim beleškama na telefonu i računaru', kljuc: 'server' }
     ]
   }
 ];
-export const POSLE_ISTEKA = 'Kad pretplata istekne, ništa se ne briše. Beleške koje su već na serveru ostaju tamo i njihove izmene se i dalje šalju, a nove ostaju samo na uređaju.';
+export const posleIsteka = (p: Pravila) => 'Kad pretplata istekne, ništa se ne briše. ' + (p.server === BESPLATNO
+  ? 'Beleške se i dalje čuvaju na serveru dok ste prijavljeni.'
+  : 'Beleške koje su već na serveru ostaju tamo i njihove izmene se i dalje šalju, a nove ostaju samo na uređaju.');
 
 // ---------------- Probe ----------------
 
-export const ostaloProba = (iskoriscene: string[], broj: number) => Math.max(0, broj - new Set(iskoriscene).size);
-/** Posao ili termin koji je već potrošio probu ostaje otključan. */
-export const smeUzProbu = (iskoriscene: string[], broj: number, uuid?: string) => ostaloProba(iskoriscene, broj) > 0 || (!!uuid && iskoriscene.includes(uuid));
-/** Unos glasom je ograničen samo kod posla i termina. */
-export const probaZaGovor = (tip: TipBeleske): Proba | null => (tip === 'posao' || tip === 'zakazano' ? tip : null);
+export const ostaloProba = (iskoriscene: string[], pravilo: number) => (pravilo < 0 ? Infinity : Math.max(0, pravilo - new Set(iskoriscene).size));
+/** Beleška koja je već potrošila probu ostaje otključana. */
+export const smeUzProbu = (iskoriscene: string[], pravilo: number, uuid?: string) => ostaloProba(iskoriscene, pravilo) > 0 || (!!uuid && pravilo > 0 && iskoriscene.includes(uuid));
 export const puta = (n: number) => `${n} ${oblik(n, 'put', 'puta', 'puta')}`;
 
-export function opisProbe(k: Proba, ostalo: number): string {
-  if (!ostalo) return k === 'slanje' || k === 'pdf' ? 'Uz pretplatu' : 'Popunjavanje govorom je uz pretplatu, a kucanje je besplatno';
-  const o = (a: string, b: string, c: string) => `Još ${ostalo} ${oblik(ostalo, a, b, c)}`;
-  if (k === 'slanje') return o('besplatno slanje', 'besplatna slanja', 'besplatnih slanja');
-  if (k === 'pdf') return o('besplatan PDF', 'besplatna PDF-a', 'besplatnih PDF-ova');
-  return k === 'posao'
-    ? o('posao možete besplatno da popunite govorom', 'posla možete besplatno da popunite govorom', 'poslova možete besplatno da popunite govorom')
-    : o('termin možete besplatno da popunite govorom', 'termina možete besplatno da popunite govorom', 'termina možete besplatno da popunite govorom');
-}
-const ZAKLJUCANO: Record<Proba, [string, string]> = {
-  posao: ['Popunjavanje posla govorom je deo pretplate', 'Posao i dalje možete da kucate, bez ograničenja.'],
-  zakazano: ['Popunjavanje termina govorom je deo pretplate', 'Termin i dalje možete da kucate, bez ograničenja.'],
-  slanje: ['Slanje drugima je deo pretplate', 'Beleška ostaje sačuvana i možete da je menjate kao i do sada.'],
-  pdf: ['Pravljenje PDF-a je deo pretplate', 'Beleška ostaje sačuvana i možete da je menjate kao i do sada.']
+const GOVOROM = ' možete besplatno da popunite govorom';
+/** Oblici uz broj, pa naslov i objašnjenje kad je zaključano. */
+const TEKST: Record<Proba, { broj: [string, string, string]; naslov: string; ostaje: string }> = {
+  beleska: { broj: ['belešku', 'beleške', 'beležaka'], naslov: 'Pisanje beleške govorom je deo pretplate', ostaje: 'Belešku i dalje možete da kucate, bez ograničenja.' },
+  zapisnik: { broj: ['zapisnik', 'zapisnika', 'zapisnika'], naslov: 'Popunjavanje zapisnika govorom je deo pretplate', ostaje: 'Zapisnik i dalje možete da kucate, bez ograničenja.' },
+  lista: { broj: ['listu', 'liste', 'lista'], naslov: 'Popunjavanje liste govorom je deo pretplate', ostaje: 'Listu i dalje možete da kucate, bez ograničenja.' },
+  nabavka: { broj: ['nabavku', 'nabavke', 'nabavki'], naslov: 'Popunjavanje nabavke govorom je deo pretplate', ostaje: 'Nabavku i dalje možete da kucate, bez ograničenja.' },
+  posao: { broj: ['posao', 'posla', 'poslova'], naslov: 'Popunjavanje posla govorom je deo pretplate', ostaje: 'Posao i dalje možete da kucate, bez ograničenja.' },
+  zakazano: { broj: ['termin', 'termina', 'termina'], naslov: 'Popunjavanje termina govorom je deo pretplate', ostaje: 'Termin i dalje možete da kucate, bez ograničenja.' },
+  slanje: { broj: ['besplatno slanje', 'besplatna slanja', 'besplatnih slanja'], naslov: 'Slanje drugima je deo pretplate', ostaje: 'Beleška ostaje sačuvana i možete da je menjate kao i do sada.' },
+  pdf: { broj: ['besplatan PDF', 'besplatna PDF-a', 'besplatnih PDF-ova'], naslov: 'Pravljenje PDF-a je deo pretplate', ostaje: 'Beleška ostaje sačuvana i možete da je menjate kao i do sada.' },
+  predracun: { broj: ['besplatan predračun', 'besplatna predračuna', 'besplatnih predračuna'], naslov: 'Predračun u PDF-u je deo pretplate', ostaje: 'Klijentu šaljete uredan predračun sa stavkama, PDV-om i ukupnim iznosom. Posao je već sačuvan.' },
+  podsetnici: { broj: ['besplatan podsetnik', 'besplatna podsetnika', 'besplatnih podsetnika'], naslov: 'Podsetnici su deo pretplate', ostaje: 'Podsetnici koje ste već postavili stižu kao i do sada.' },
+  sabloni: { broj: ['besplatna beleška iz šablona', 'besplatne beleške iz šablona', 'besplatnih beležaka iz šablona'], naslov: 'Moji šabloni su deo pretplate', ostaje: 'Šabloni koje ste sačuvali ostaju u aplikaciji.' },
+  kopija: { broj: ['besplatan fajl', 'besplatna fajla', 'besplatnih fajlova'], naslov: 'Rezervna kopija je deo pretplate', ostaje: 'Beleške ostaju na uređaju, a kopiju koju već imate možete da vratite kad god želite.' },
+  server: { broj: ['', '', ''], naslov: 'Čuvanje na serveru je deo pretplate', ostaje: 'Beleške ostaju sačuvane na ovom uređaju.' }
 };
-export const zakljucano = (k: Proba, broj: number) => ({
-  naslov: ZAKLJUCANO[k][0], tekst: `${broj ? `Iskoristili ste besplatne probe (${broj}). ` : ''}${ZAKLJUCANO[k][1]}`
+const zaGovor = (k: Proba) => MOGUCNOSTI[1].stavke.some(m => m.kljuc === k);
+
+/** Šta piše na mestu gde se mogućnost koristi. Za ono što je besplatno ne piše ništa. */
+export function opisProbe(k: Proba, ostalo: number): string {
+  if (ostalo === Infinity) return '';
+  if (!ostalo) return zaGovor(k) ? 'Popunjavanje govorom je uz pretplatu, a kucanje je besplatno' : 'Uz pretplatu';
+  return `Još ${ostalo} ${oblik(ostalo, ...TEKST[k].broj)}${zaGovor(k) ? GOVOROM : ''}`;
+}
+export const zakljucano = (k: Proba, pravilo: number) => ({
+  naslov: TEKST[k].naslov, tekst: `${pravilo > 0 ? `Iskoristili ste besplatne probe (${pravilo}). ` : ''}${TEKST[k].ostaje}`
 });
 
 const dve = (n: number) => String(n).padStart(2, '0');
@@ -112,14 +139,18 @@ export const PONUDA_PAUZA_DANA = 30;
 
 /** Kratka ponuda na početnom ekranu: tek kad se aplikacija stvarno koristi, i nikad uz važeću pretplatu. */
 export function ponudaPretplate(
-  l: Licenca | null, broj: { beleski: number; poslova: number }, sklonjena: number, sada = new Date()
+  l: Licenca | null, broj: { beleski: number; poslova: number }, sklonjena: number, sada = new Date(), pravila = pocetneProbe()
 ): Ponuda | null {
   if (pretplataVazi(l, sada) || broj.beleski < 5 || sada.getTime() - sklonjena < PONUDA_PAUZA_DANA * DAN) return null;
+  if (PROBE.every(k => pravila[k] === BESPLATNO)) return null; // nema šta da se ponudi
+  const naServeru = pravila.server === BESPLATNO;
   if (stanjePretplate(l, sada).vrsta === 'istekla') {
+    if (naServeru) return { naslov: 'Pretplata je istekla', tekst: 'Sve beleške su sačuvane, a mogućnosti iz pretplate su opet ograničene.' };
     return { naslov: 'Pretplata je istekla', tekst: 'Nove beleške se više ne čuvaju na serveru. Ono što je već tamo ostaje sačuvano.' };
   }
-  if (broj.poslova > 0) {
+  if (broj.poslova > 0 && pravila.predracun !== BESPLATNO) {
     return { naslov: 'Pošaljite klijentu predračun u PDF-u', tekst: 'Uz pretplatu od posla dobijate uredan predračun sa stavkama, PDV-om i ukupnim iznosom.' };
   }
+  if (naServeru) return null;
   return { naslov: 'Iste beleške na telefonu i računaru', tekst: 'Uz pretplatu se beleške same čuvaju na serveru, pa ostaju vaše i kad promenite telefon.' };
 }

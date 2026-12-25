@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Podesavanja, promeniPodesavanja, usePodesavanja } from '../services/podesavanja';
 import { KorisnikCache, StorageService } from '../services/storage';
 import BiracVremena from '../ui/BiracVremena';
-import BrojProba from '../ui/BrojProba';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import Verzija from '../ui/Verzija';
@@ -12,7 +11,7 @@ import { B, jeTamna, POZADINE, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 const uDatum = (minuta: number) => new Date(new Date().setHours(0, minuta, 0, 0));
 
-export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { korisnik: KorisnikCache | null; onNazad: () => void; onNalog: () => void }) {
+export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravila }: { korisnik: KorisnikCache | null; onNazad: () => void; onNalog: () => void; onPravila: () => void }) {
   const ivice = useSafeAreaInsets();
   const p = usePodesavanja();
   function izbor<K extends keyof Podesavanja>(kljuc: K, naziv: string, opcije: [Podesavanja[K], string][]) {
@@ -107,7 +106,8 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { kori
         {korisnik?.role_id === 1 && (
           <View style={st.blok}>
             <Text style={st.podnaslov} accessibilityRole="header">Za sve korisnike (super admin)</Text>
-            <BrojProba korisnik={korisnik} />
+            <Text style={st.tekst}>Za svaku mogućnost određujete da li je besplatna, koliko proba ima ili je samo uz pretplatu.</Text>
+            <Dugme tekst="Šta je besplatno, a šta se naplaćuje" vrsta="sporedno" onPress={onPravila} />
           </View>
         )}
 

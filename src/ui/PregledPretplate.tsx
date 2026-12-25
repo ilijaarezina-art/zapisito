@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { usePodesavanja } from '../services/podesavanja';
-import { MOGUCNOSTI, Mogucnost, ostaloProba, POSLE_ISTEKA, puta } from '../services/pretplata';
+import { MOGUCNOSTI, Mogucnost, ostaloProba, posleIsteka, puta } from '../services/pretplata';
 import { useProbe } from './probe';
 import { B, stilovi } from './tema';
 
@@ -10,11 +10,10 @@ export default function PregledPretplate({ licno = false }: { licno?: boolean })
   const { probe } = usePodesavanja();
   const { potroseno } = useProbe();
   const besplatno = (m: Mogucnost) => {
-    if (typeof m.besplatno === 'boolean') return m.besplatno ? 'Da' : 'Ne';
-    const broj = probe[m.besplatno];
-    if (!broj) return 'Ne';
+    const broj = m.kljuc ? probe[m.kljuc] : -1;
+    if (broj <= 0) return broj ? 'Da' : 'Ne';
     if (!licno || !potroseno) return puta(broj);
-    const ostalo = ostaloProba(potroseno[m.besplatno], broj);
+    const ostalo = ostaloProba(potroseno[m.kljuc!], broj);
     return ostalo ? `Još ${ostalo} od ${broj}` : 'Potrošeno';
   };
   return (
@@ -31,14 +30,14 @@ export default function PregledPretplate({ licno = false }: { licno?: boolean })
             {g.stavke.map(m => (
               <View key={m.naziv} style={st.red} accessible accessibilityLabel={`${g.grupa}, ${m.naziv}. Besplatno: ${besplatno(m)}. Uz pretplatu: da.`}>
                 <Text style={st.naziv}>{m.naziv}</Text>
-                <Text style={[st.polje, m.besplatno === true ? st.da : st.ne]}>{besplatno(m)}</Text>
+                <Text style={[st.polje, besplatno(m) === 'Da' ? st.da : st.ne]}>{besplatno(m)}</Text>
                 <Text style={[st.polje, st.da]}>Da</Text>
               </View>
             ))}
           </View>
         ))}
       </View>
-      <Text style={st.tekst}>{POSLE_ISTEKA}</Text>
+      <Text style={st.tekst}>{posleIsteka(probe)}</Text>
     </View>
   );
 }
