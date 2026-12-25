@@ -115,3 +115,9 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Uređaj čuva kopiju po nalogu (`zapisito_probe_v3`) i radi bez interneta; neposlato ide čim ima veze, i preživi odjavu. Dok server prvi put ne javi stanje, probe ne mogu da se troše.
 - Bez naloga nema proba: nudi se besplatan nalog, a posle prijave se vraća u istu belešku. Ono što je „Besplatno“ i dalje radi bez naloga.
 - Administracija pokazuje potrošene probe svakog korisnika i može da ih vrati (`admin_vrati_probe`). Brisanje naloga briše i probe.
+
+## 1.0.32: jedan mejl, jedan nalog
+
+- Mejl je obavezan pri registraciji i ne može da se ponovi. Kod se ne šalje, pa se ne proverava da li adresa pripada korisniku.
+- `email_otisak` (SHA-256, jedinstven indeks) je isti za velika slova, dodatak iza „+“ i tačke kod Gmail-a. Kolona se dodaje sama pri prvoj registraciji ili izmeni mejla.
+- Nalozi od ranije rade i bez mejla. Mejl može da se promeni, ali ne i da se obriše.

@@ -43,13 +43,9 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
         return;
       }
 
-      // Provera formata Emaila (ako je unet)
-      if (email.trim()) {
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(email.trim())) {
-          Alert.alert('Neispravan Email', 'Unesite ispravnu email adresu (npr. petar@gmail.com).');
-          return;
-        }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setStatusPoruka({ tip: 'greska', tekst: email.trim() ? 'Mejl adresa nije ispravna. Upišite je kao petar@gmail.com.' : 'Upišite mejl adresu. Obavezna je za nalog.' });
+        return;
       }
 
       // Provera formata Broja telefona: mora počinjati sa 06 ili +38106
@@ -78,7 +74,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
             korisnicko_ime: korisnickoIme.trim(),
             lozinka: lozinka.trim(),
             ime: ime.trim() || null,
-            email: email.trim() || null,
+            email: email.trim(),
             broj_telefona: brojTelefona.trim() || null
           }
         : {
@@ -204,7 +200,23 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
 
           {jeRegistracija && (
             <>
-              <Text style={styles.label}>Ime i prezime (opciono)</Text>
+              <Text style={styles.label}>Mejl adresa *</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="npr. petar@gmail.com"
+                placeholderTextColor={B.nagovestaj}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                keyboardType="email-address"
+                maxLength={150}
+                accessibilityLabel="Mejl adresa, obavezno"
+                value={email}
+                onChangeText={setEmail}
+              />
+              <Text style={styles.pomoc}>Jedan mejl važi za jedan nalog.</Text>
+
+              <Text style={styles.label}>Ime i prezime (nije obavezno)</Text>
               <TextInput
                 style={styles.input}
                 placeholder="Vaše ime"
@@ -213,18 +225,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
                 onChangeText={setIme}
               />
 
-              <Text style={styles.label}>Email adresa (opciono)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="npr. petar@gmail.com"
-                placeholderTextColor={B.nagovestaj}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                value={email}
-                onChangeText={setEmail}
-              />
-
-              <Text style={styles.label}>Broj telefona (06... ili +38106...)</Text>
+              <Text style={styles.label}>Broj telefona (nije obavezno)</Text>
               <TextInput
                 style={styles.input}
                 placeholder="npr. 0641234567 ili +3810641234567"
@@ -252,7 +253,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
 
           <TouchableOpacity
             style={styles.btnPrebaci}
-            onPress={() => setJeRegistracija(!jeRegistracija)}
+            onPress={() => { setStatusPoruka(null); setJeRegistracija(!jeRegistracija); }}
           >
             <Text style={styles.btnPrebaciTekst}>
               {jeRegistracija
@@ -275,6 +276,7 @@ const styles = stilovi(() => ({
   scroll: { padding: 24, justifyContent: 'center', minHeight: '100%' },
   headerBox: { alignItems: 'center', marginBottom: 24, maxWidth: 440, width: '100%', alignSelf: 'center' },
   logo: { fontSize: 36, fontWeight: '900', color: B.akcenat, letterSpacing: 1 },
+  pomoc: { fontSize: 14, lineHeight: 19, color: B.prigusen, marginTop: -8, marginBottom: 16 },
   podnaslov: { fontSize: 15, color: B.prigusen, marginTop: 6, textAlign: 'center' },
   badgeOffline: {
     backgroundColor: B.akcenatSvetli,

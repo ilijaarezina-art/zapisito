@@ -63,7 +63,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
 
   const sacuvajProfil = async () => {
     if (!korisnik) return;
-    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return Alert.alert('Neispravan email', 'Unesite adresu kao petar@gmail.com.');
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return Alert.alert('Neispravna mejl adresa', 'Upišite je kao petar@gmail.com.');
     if (telefon.trim() && !/^(\+3810?6|06)\d{6,8}$/.test(telefon.replace(/[\s\-\/]/g, ''))) return Alert.alert('Neispravan broj telefona', 'Broj treba da počinje sa 06 ili +3816.');
     if (lozinka.trim() && lozinka.trim().length < 6) return Alert.alert('Prekratka lozinka', 'Nova lozinka mora da ima najmanje 6 znakova.');
     setRadi(true);
@@ -145,7 +145,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
               <View style={st.blok}>
                 <Text style={st.podnaslov}>{korisnik.korisnicko_ime}</Text>
                 {polje('Ime i prezime', ime, setIme)}
-                {polje('Novi email', email, setEmail, { keyboardType: 'email-address', autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
+                {polje('Novi mejl', email, setEmail, { keyboardType: 'email-address', autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
                 {polje('Novi broj telefona', telefon, setTelefon, { keyboardType: 'phone-pad', placeholder: 'Prazno ostaje nepromenjeno' })}
                 {polje('Nova lozinka', lozinka, setLozinka, { secureTextEntry: true, autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
                 <Dugme tekst="Sačuvaj izmene" onemoguceno={radi} onPress={sacuvajProfil} />

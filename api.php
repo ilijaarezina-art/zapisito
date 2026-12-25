@@ -186,6 +186,54 @@ function podesavanjaAplikacije($pdo): array {
     return ["probe" => $probe, "probnih_snimanja" => $probe['posao'] < 0 ? NAJVISE_PROBA : $probe['posao']];
 }
 
+/**
+ * Jedan mejl, jedan nalog. Otisak je isti za sve načine pisanja iste adrese: velika slova,
+ * dodatak iza "+", a kod Gmail-a i tačke, jer sve to stiže u isto sanduče.
+ */
+function otisakMejla(string $mejl): string {
+    $mejl = mb_strtolower(trim($mejl));
+    $na = strrpos($mejl, '@');
+    $ime = explode('+', substr($mejl, 0, $na))[0];
+    $domen = substr($mejl, $na + 1);
+    if ($domen === 'googlemail.com') $domen = 'gmail.com';
+    if ($domen === 'gmail.com') $ime = str_replace('.', '', $ime);
+    return hash('sha256', "$ime@$domen");
+}
+
+/** Kolona se dodaje jednom. Nalozi od ranije zadržavaju svoj mejl; ako ga dele dva naloga, otisak dobija stariji. */
+function osigurajJedinstvenMejl($pdo) {
+    try {
+        $pdo->query("SELECT email_otisak FROM korisnici LIMIT 1")->fetch();
+        return;
+    } catch (\PDOException $e) {
+        // Kolona još ne postoji
+    }
+    $pdo->exec("ALTER TABLE korisnici ADD COLUMN email_otisak CHAR(64) NULL");
+    $pdo->exec("CREATE UNIQUE INDEX jedinstven_mejl ON korisnici (email_otisak)");
+    $upis = $pdo->prepare("UPDATE korisnici SET email_otisak = ? WHERE id = ?");
+    foreach ($pdo->query("SELECT id, email FROM korisnici WHERE email IS NOT NULL ORDER BY id")->fetchAll() as $k) {
+        if (!filter_var(trim($k['email']), FILTER_VALIDATE_EMAIL)) continue;
+        try {
+            $upis->execute([otisakMejla($k['email']), $k['id']]);
+        } catch (\PDOException $e) {
+            // Isti mejl već ima stariji nalog
+        }
+    }
+}
+
+/** Vraća otisak ispravnog i slobodnog mejla, a u suprotnom javlja korisniku šta nije u redu. */
+function proveriMejl($pdo, string $mejl, int $zaKorisnika = 0): string {
+    if ($mejl === '') odgovoriGreskom(400, 'Upišite mejl adresu. Jedan mejl važi za jedan nalog.');
+    if (strlen($mejl) > 150 || !filter_var($mejl, FILTER_VALIDATE_EMAIL)) odgovoriGreskom(400, 'Mejl adresa nije ispravna. Upišite je kao petar@gmail.com.');
+    osigurajJedinstvenMejl($pdo);
+    $otisak = otisakMejla($mejl);
+    $st = $pdo->prepare("SELECT id FROM korisnici WHERE email_otisak = ? AND id <> ?");
+    $st->execute([$otisak, $zaKorisnika]);
+    if ($st->fetch()) odgovoriGreskom(409, MEJL_ZAUZET);
+    return $otisak;
+}
+const MEJL_ZAUZET = 'Već postoji nalog sa ovim mejlom. Prijavite se na njega ili upišite drugi mejl.';
+
 /** Brojač proba po korisniku. Jedan red je jedna iskorišćena proba, pa isto slanje dvaput ne broji dvaput. */
 function osigurajTabeluProba($pdo) {
     $pdo->exec("CREATE TABLE IF NOT EXISTS iskoriscene_probe (
@@ -457,7 +505,7 @@ switch ($action) {
         $password = trim($input['lozinka'] ?? '');
         $ime = trim($input['ime'] ?? '') ?: null;
         $telefon = trim($input['broj_telefona'] ?? '') ?: null;
-        $email = trim($input['email'] ?? '') ?: null;
+        $email = trim((string)($input['email'] ?? ''));
 
         if (!$username || !$password) {
             http_response_code(400);
@@ -473,10 +521,19 @@ switch ($action) {
             exit();
         }
 
+        $otisak = proveriMejl($pdo, $email);
+
         $hash = password_hash($password, PASSWORD_BCRYPT);
-        $ins = $pdo->prepare("INSERT INTO korisnici (role_id, korisnicko_ime, lozinka, ime, broj_telefona, email, token_active, besplatni_unosi_iskorisceno) 
-                              VALUES (2, ?, ?, ?, ?, ?, 0, 0)");
-        $ins->execute([$username, $hash, $ime, $telefon, $email]);
+        $ins = $pdo->prepare("INSERT INTO korisnici (role_id, korisnicko_ime, lozinka, ime, broj_telefona, email, email_otisak, token_active, besplatni_unosi_iskorisceno) 
+                              VALUES (2, ?, ?, ?, ?, ?, ?, 0, 0)");
+        try {
+            $ins->execute([$username, $hash, $ime, $telefon, $email, $otisak]);
+        } catch (\PDOException $e) {
+            if ((string)$e->getCode() !== '23000') throw $e;
+            // U istom trenutku je neko drugi uzeo ime ili mejl
+            proveriMejl($pdo, $email);
+            odgovoriGreskom(400, 'Korisničko ime je već zauzeto.');
+        }
 
         echo json_encode(["status" => "success", "message" => "Uspešna registracija."]);
         break;
@@ -864,7 +921,17 @@ switch ($action) {
         $polje = fn($k) => array_key_exists($k, $input ?? []) ? (trim((string)$input[$k]) ?: null) : $prijavljen[$k];
         $ime = $polje('ime');
         $telefon = $polje('broj_telefona');
-        $email = $polje('email');
+        // Mejl može da se promeni, ali ne i da se obriše
+        $email = $polje('email') ?? $prijavljen['email'];
+        if ($email !== $prijavljen['email']) {
+            $otisak = proveriMejl($pdo, $email, $userId);
+            try {
+                $pdo->prepare("UPDATE korisnici SET email = ?, email_otisak = ? WHERE id = ?")->execute([$email, $otisak, $userId]);
+            } catch (\PDOException $e) {
+                if ((string)$e->getCode() !== '23000') throw $e;
+                odgovoriGreskom(409, MEJL_ZAUZET);
+            }
+        }
         $novaLozinka = trim($input['nova_lozinka'] ?? '');
 
         if ($novaLozinka) {
@@ -874,14 +941,14 @@ switch ($action) {
                 exit();
             }
             $hash = password_hash($novaLozinka, PASSWORD_BCRYPT);
-            $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ?, email = ?, lozinka = ? WHERE id = ?");
-            $upd->execute([$ime, $telefon, $email, $hash, $userId]);
+            $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ?, lozinka = ? WHERE id = ?");
+            $upd->execute([$ime, $telefon, $hash, $userId]);
             // Nova lozinka odjavljuje sve druge uređaje
             $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ? AND token_hash <> ?")
                 ->execute([$userId, $prijavljen['token_hash']]);
         } else {
-            $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ?, email = ? WHERE id = ?");
-            $upd->execute([$ime, $telefon, $email, $userId]);
+            $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ? WHERE id = ?");
+            $upd->execute([$ime, $telefon, $userId]);
         }
 
         echo json_encode([
