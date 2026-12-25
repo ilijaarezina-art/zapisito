@@ -168,3 +168,12 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - `services/klijenti.ts`: klijenti se skupljaju iz poslova i termina, po telefonu pa po imenu. Isto ime sa dva telefona su dva klijenta. Tu je i `zarada` po mesecima.
 - Pravila `klijenti` i `zarada` su samo „Besplatno“ ili „Pretplata“, bez proba, početno uz pretplatu.
 - Ekran može da ima `nazad`: posao otvoren iz klijenta ili zarade vraća se tamo, i dugmetom u pregledaču.
+
+## 1.0.41: PIN, fotografije i zajedničke liste
+
+- **PIN** (`services/pinLogika.ts`, `pin.ts`, `ui/Pin.tsx`): važi samo na uređaju, čuva se otisak. Posle pet grešaka se čeka. Zaboravljen PIN se zamenjuje lozinkom naloga. PIN ne šifruje beleške. Povratak iz kamere ne traži PIN (`pinPauza.ts`). Otisak prsta je ostavljen za kasnije.
+- **Fotografije** (`services/slike.ts` za web, `slike.native.ts` za telefon): u belešci je samo `meta.slike` (`id`, `s`, `v`), najviše 10. Slika je fajl na telefonu ili zapis u IndexedDB, do 1600 tačaka, novi JPG bez podataka o mestu. Na server idu posle beleške (`uskladiSlike` u `sync.ts`), u tabelu `slike`. Suvišne se brišu pri pokretanju.
+- **Zajedničke liste** (`services/zajednicke.ts`, `ui/Zajednicka.tsx`): tabele `deljenja` i `clanovi`, akcija `lista`. Vlasnik šalje kod koji važi 7 dana (`?lista=KOD` na webu). Boja, oznake, podsetnik i arhiva su lični (`LICNA_META`). Otvorena lista na 4 sekunde pita samo za broj verzije, a tuđe izmene ulaze u ekran preko `StorageService.uzivo` kad se ne kuca i ne diktira.
+- Ko izgubi pristup: usklađena lista nestaje, a nepotvrđene izmene ostaju kao njegova kopija sa novom oznakom.
+- Pravila `slike` (početno 10 proba) i `zajednicke` (početno uz pretplatu, bez proba). Pretplata treba samo vlasniku liste.
+- Android: nova dozvola CAMERA. Galerija se otvara sistemskim izborom, bez dozvole. Pre sledećeg izdanja dopuniti Data safety u Play Console.

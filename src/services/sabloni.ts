@@ -71,4 +71,5 @@ export function osnovaOd(b: LokalniPodsetnik): Osnova {
 /** Beleška u koju ništa nije upisano. Zapisnik je prazan i kad ima samo datum i nazive polja. */
 export const prazna = (b: LokalniPodsetnik) =>
   ![/^Zapisnik, [\d. ]+$/.test(b.naslov || '') ? '' : b.naslov, (b.stavke || []).some(s => poljeZapisnika(s.opis || '')) ? '' : b.sirovi_tekst, b.klijent_ime, b.klijent_telefon, b.lokacija, b.opis_zadatka].some(x => (x || '').trim())
-  && !(b.stavke || []).some(s => (poljeZapisnika(s.opis || '')?.vrednost ?? s.opis ?? '').trim()) && !b.rok_datum && !b.iznos;
+  && !(b.stavke || []).some(s => (poljeZapisnika(s.opis || '')?.vrednost ?? s.opis ?? '').trim()) && !b.rok_datum && !b.iznos && !b.meta?.slike?.length
+  && !b.deljeno; // zajednička lista ostaje i kad se iz nje sve obriše

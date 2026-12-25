@@ -24,7 +24,7 @@ function oblik(n: number, jedan: string, dva: string, pet: string): string {
 // ---------------- Pravila: šta je besplatno, a šta se naplaćuje ----------------
 
 /** Sve što super admin može da podesi, svaka stavka za sebe. */
-export type Proba = 'beleska' | 'zapisnik' | 'lista' | 'nabavka' | 'posao' | 'zakazano' | 'slanje' | 'pdf' | 'predracun' | 'podsetnici' | 'sabloni' | 'kopija' | 'server' | 'klijenti' | 'zarada';
+export type Proba = 'beleska' | 'zapisnik' | 'lista' | 'nabavka' | 'posao' | 'zakazano' | 'slanje' | 'pdf' | 'predracun' | 'podsetnici' | 'sabloni' | 'kopija' | 'server' | 'klijenti' | 'zarada' | 'slike' | 'zajednicke';
 /** Pravilo je broj: -1 je besplatno bez ograničenja, 0 je samo uz pretplatu, a 1 do 100 je broj besplatnih proba. */
 export type Pravila = Record<Proba, number>;
 export const BESPLATNO = -1;
@@ -36,11 +36,11 @@ export const NAJVISE_PROBA = 100;
 export const pocetneProbe = (): Pravila => ({
   beleska: BESPLATNO, zapisnik: BESPLATNO, lista: BESPLATNO, nabavka: BESPLATNO, posao: POCETNO_PROBA, zakazano: POCETNO_PROBA,
   slanje: POCETNO_PROBA, pdf: POCETNO_PROBA, predracun: UZ_PRETPLATU, podsetnici: BESPLATNO, sabloni: BESPLATNO, kopija: BESPLATNO, server: UZ_PRETPLATU,
-  klijenti: UZ_PRETPLATU, zarada: UZ_PRETPLATU
+  klijenti: UZ_PRETPLATU, zarada: UZ_PRETPLATU, slike: POCETNO_PROBA, zajednicke: UZ_PRETPLATU
 });
 export const PROBE = Object.keys(pocetneProbe()) as Proba[];
 /** Ovo je uključeno ili nije, pa probe tu nemaju smisla. */
-const BEZ_PROBA: Proba[] = ['server', 'klijenti', 'zarada'];
+const BEZ_PROBA: Proba[] = ['server', 'klijenti', 'zarada', 'zajednicke'];
 export const imaProbe = (k: Proba) => !BEZ_PROBA.includes(k);
 export const ispravnoPravilo = (k: Proba, n: unknown): n is number =>
   Number.isInteger(n) && (n as number) >= BESPLATNO && (n as number) <= (imaProbe(k) ? NAJVISE_PROBA : UZ_PRETPLATU);
@@ -75,7 +75,9 @@ export const MOGUCNOSTI: { grupa: string; stavke: Mogucnost[] }[] = [
   },
   {
     grupa: 'Organizacija', stavke: [
-      { naziv: 'Podsetnici', kljuc: 'podsetnici', proba: 'podsetnik na jednoj belešci' }, { naziv: 'Moji šabloni', kljuc: 'sabloni', proba: 'jedna beleška iz šablona' }
+      { naziv: 'Podsetnici', kljuc: 'podsetnici', proba: 'podsetnik na jednoj belešci' }, { naziv: 'Moji šabloni', kljuc: 'sabloni', proba: 'jedna beleška iz šablona' },
+      { naziv: 'Fotografije uz belešku, posao ili termin', kljuc: 'slike', proba: 'fotografije na jednoj belešci' },
+      { naziv: 'Zajedničke liste. Kome pošaljete poziv, njemu pretplata ne treba', kljuc: 'zajednicke' }
     ]
   },
   {
@@ -132,6 +134,8 @@ const TEKST: Record<Proba, { broj: [string, string, string]; naslov: string; ost
   kopija: { broj: ['besplatan fajl', 'besplatna fajla', 'besplatnih fajlova'], naslov: 'Rezervna kopija je deo pretplate', ostaje: 'Beleške ostaju na uređaju, a kopiju koju već imate možete da vratite kad god želite.' },
   klijenti: { broj: ['', '', ''], naslov: 'Pregled klijenata je deo pretplate', ostaje: 'Za svakog klijenta vidite poslove, termine i dugovanja, uz dugmad za poziv i navigaciju. Poslovi i termini ostaju među beleškama.' },
   zarada: { broj: ['', '', ''], naslov: 'Pregled zarade je deo pretplate', ostaje: 'Vidite koliko je naplaćeno i koliko se još čeka, po mesecima. Poslovi ostaju među beleškama.' },
+  slike: { broj: ['besplatna beleška sa fotografijama', 'besplatne beleške sa fotografijama', 'besplatnih beležaka sa fotografijama'], naslov: 'Fotografije uz belešku su deo pretplate', ostaje: 'Fotografije koje ste već dodali ostaju, i možete da ih gledate i šaljete.' },
+  zajednicke: { broj: ['', '', ''], naslov: 'Deljenje liste je deo pretplate', ostaje: 'Listu dopunjavate zajedno, svako sa svog telefona. Pretplata treba samo onome ko deli, a drugi se pridružuju besplatnim nalogom.' },
   server: { broj: ['', '', ''], naslov: 'Čuvanje na serveru je deo pretplate', ostaje: 'Beleške ostaju sačuvane na ovom uređaju.' }
 };
 const zaGovor = (k: Proba) => MOGUCNOSTI[1].stavke.some(m => m.kljuc === k);

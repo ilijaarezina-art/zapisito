@@ -77,7 +77,7 @@ export function visinaKartice(b: LokalniPodsetnik, slovaURedu = 22): number {
   const stavke = (b.stavke || []).slice(0, NAJVISE_STAVKI_NA_KARTICI);
   return 2 + redova(b.naslov) * 1.3
     + (stavke.length ? stavke.reduce((z, s) => z + redova(s.opis), 0) : redova(b.opis_zadatka))
-    + (b.meta?.oznake?.length ? 1.5 : 0) + (b.meta?.podsetnik ? 1.5 : 0);
+    + (b.meta?.oznake?.length ? 1.5 : 0) + (b.meta?.podsetnik ? 1.5 : 0) + (b.meta?.slike?.length ? 6.5 : 0) + (b.deljeno ? 2.5 : 0);
 }
 
 export function uKolone(beleske: LokalniPodsetnik[], broj: number): LokalniPodsetnik[][] {

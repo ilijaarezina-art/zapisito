@@ -7,6 +7,7 @@ import { naBrzoSnimanje } from './src/services/brzoSnimanje';
 import type { BrzaVrsta } from './src/services/precice';
 import { UGRADJENI } from './src/services/sabloni';
 import { proveriAzuriranje } from './src/services/azuriranje';
+import { ucitajPin, usePin } from './src/services/pin';
 import { podesavanja, promeniPodesavanja, ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
 import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
 import { tipBeleske } from './src/services/pregled';
@@ -15,6 +16,10 @@ import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from './s
 import { SyncService } from './src/services/sync';
 import { VoiceService } from './src/services/voiceService';
 import PanelPretplate from './src/ui/PanelPretplate';
+import { Zakljucano } from './src/ui/Pin';
+import { PanelPridruzi } from './src/ui/Zajednicka';
+import { kodIzAdrese } from './src/services/zajednicke';
+import { vratiPrekinutu } from './src/services/slike';
 import { smeProbu, useZakljucano } from './src/ui/probe';
 import AdminScreen from './src/screens/AdminScreen';
 import FirmaScreen from './src/screens/FirmaScreen';
@@ -50,6 +55,9 @@ type Ekran =
 
 const POCETNA: Ekran = { ime: 'pocetna' };
 
+/** Čita se pre prvog koraka u istoriji pregledača, da povratak nazad ne bi ponovo otvorio poziv. */
+const KOD_IZ_ADRESE = kodIzAdrese();
+
 export default function App() {
   return <Zastita><Aplikacija /></Zastita>;
 }
@@ -58,13 +66,20 @@ function Aplikacija() {
   usePodesavanja(); // promena teme iscrtava sve ekrane, bez ponovnog otvaranja
   const [korisnik, setKorisnik] = useState<KorisnikCache | null>(null);
   const [spremno, setSpremno] = useState(false);
+  const { zakljucano } = usePin();
+  // Dok se PIN prvi put ne upiše, ispod nema ničega što bi moglo da se vidi
+  const otkljucavana = useRef(false);
+  if (spremno && !zakljucano) otkljucavana.current = true;
   const [ekran, setEkran] = useState<Ekran>(POCETNA);
   const [redni, setRedni] = useState(0);
+  /** Kod iz poziva na zajedničku listu. Prazan je kad ga korisnik tek upisuje. */
+  const [kodListe, setKodListe] = useState<string | null>(null);
+  const [kodPosle, setKodPosle] = useState<string | null>(null);
   const uIstoriji = useRef(false);
   postaviEkran(spremno ? ekran.ime : 'pokretanje');
 
   useEffect(() => {
-    Promise.all([StorageService.getKorisnik(), StorageService.getNacrt(), ucitajPodesavanja()]).then(async ([k, nacrt]) => {
+    Promise.all([StorageService.getKorisnik(), StorageService.getNacrt(), ucitajPodesavanja(), ucitajPin()]).then(async ([k, nacrt]) => {
       setKorisnik(k);
       // Nedovršeno snimanje iz verzija pre 1.0.27 postaje obična beleška
       if (nacrt?.tekst.trim()) {
@@ -79,6 +94,9 @@ function Aplikacija() {
       SyncService.osveziPodesavanja();
       posaljiGreske();
       proveriAzuriranje();
+      if (KOD_IZ_ADRESE) setKodListe(KOD_IZ_ADRESE);
+      // Fotografija snimljena dok je telefon ugasio aplikaciju
+      vratiPrekinutu().then(x => x && x.slike.length && StorageService.dodajSlike(x.uuid, x.slike)).catch(() => {}).then(() => StorageService.ocistiSlike());
     });
     const a = AppState.addEventListener('change', s => {
       if (s !== 'active') return;
@@ -137,9 +155,9 @@ function Aplikacija() {
     return () => h.remove();
   }, [ekran.ime, nazad]);
 
-  const odjava = async () => {
+  const odjava = async (nalogObrisan = false) => {
     const token = korisnik?.token;
-    await StorageService.odjavi();
+    await StorageService.odjavi(nalogObrisan);
     if (token) SyncService.odjaviSaServera(token);
     setKorisnik(null);
     naPocetnu();
@@ -151,7 +169,7 @@ function Aplikacija() {
     if (!k || k.token !== token) return;
     await StorageService.odvojOdNaloga(k.id);
     await StorageService.obrisiProbe(k.id);
-    await StorageService.odjavi();
+    await StorageService.odjavi(true);
     setKorisnik(null);
     Alert.alert('Nalog je obrisan', 'Beleške na ovom uređaju su ostale. Možete da nastavite bez naloga ili da napravite novi.');
   }), []);
@@ -192,26 +210,27 @@ function Aplikacija() {
     return () => { a(); b(); };
   }, []);
   useEffect(() => {
-    if (!cekaUuid || !spremno) return;
+    if (!cekaUuid || !spremno || zakljucano) return;
     setCekaUuid(null);
     setStigli(l => l.filter(x => x.uuid_lokalni !== cekaUuid));
     VoiceService.zaustavi().then(() => StorageService.getPodsetnik(cekaUuid)).then(b => { if (b && !b.meta?.obrisana) naBelesku(b.uuid_lokalni, tipBeleske(b)); });
-  }, [cekaUuid, spremno, naBelesku]);
+  }, [cekaUuid, spremno, zakljucano, naBelesku]);
 
   // Vidžet i prečice: nova beleška, a ono što se upravo diktira se prvo sačuva
   const [brzo, setBrzo] = useState<{ vrsta: BrzaVrsta } | null>(null);
   useEffect(() => naBrzoSnimanje(vrsta => setBrzo({ vrsta })), []);
   useEffect(() => {
-    if (!brzo || !spremno) return;
+    if (!brzo || !spremno || zakljucano) return;
     setBrzo(null);
     (async () => {
       await VoiceService.zaustavi();
       const osnova = UGRADJENI.find(s => s.naziv === { beleska: '', lista: 'Lista', nabavka: 'Nabavka' }[brzo.vrsta]);
       idiNa({ ime: 'beleska', uuid: osnova ? (await StorageService.napraviOd(osnova.napravi(new Date()))).uuid_lokalni : null, snimaj: true });
     })();
-  }, [brzo, spremno, idiNa]);
+  }, [brzo, spremno, zakljucano, idiNa]);
 
   if (!spremno) return <View style={st.koren} />;
+  if (zakljucano && !otkljucavana.current) return <View style={st.koren}><StatusBar barStyle={jeTamna() ? 'light-content' : 'dark-content'} /><Zakljucano /></View>;
   const naVrhu = ekran.ime === 'pocetna';
 
   return (
@@ -236,6 +255,7 @@ function Aplikacija() {
           onKlijenti={naKlijente}
           onZarada={naZaradu}
           onFirma={() => idiNa({ ime: 'firma' })}
+          onPridruzi={() => setKodListe('')}
         />
       </View>
       {!naVrhu && (
@@ -256,13 +276,20 @@ function Aplikacija() {
           )}
           {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} onUpoznavanje={() => idiNa({ ime: 'upoznavanje', iz: 'podesavanja' })} onPravila={() => idiNa({ ime: 'pravila', iz: 'podesavanja' })} />}
           {ekran.ime === 'upoznavanje' && <UpoznavanjeScreen onKraj={() => (ekran.iz ? idiNa({ ime: ekran.iz }) : naPocetnu())} />}
-          {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); if (k.privremena_lozinka) naNalog(); else izPrijave(ekran.povratak); }} onNazad={() => izPrijave(ekran.povratak)} />}
+          {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); if (k.privremena_lozinka) naNalog(); else izPrijave(ekran.povratak); if (kodPosle !== null) { setKodListe(kodPosle); setKodPosle(null); } }} onNazad={() => { setKodPosle(null); izPrijave(ekran.povratak); }} />}
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} onGreske={() => idiNa({ ime: 'greske' })} onPravila={() => idiNa({ ime: 'pravila', iz: 'admin' })} />}
           {ekran.ime === 'greske' && korisnik && <GreskeScreen korisnik={korisnik} onNazad={naAdmin} />}
           {ekran.ime === 'pravila' && korisnik && <PravilaScreen korisnik={korisnik} onNazad={() => idiNa({ ime: ekran.iz })} />}
         </View>
       )}
       {brava.panel && <PanelPretplate {...brava.panel} {...(brava.nalog && { dugme: 'Prijava ili registracija' })} onVise={brava.nalog ? prijavaPaNazad : naNalog} onZatvori={brava.zatvori} />}
+      {kodListe !== null && !zakljucano && (
+        <PanelPridruzi
+          kod={kodListe} prijavljen={!!korisnik} onZatvori={() => setKodListe(null)}
+          onPrijava={kod => { setKodListe(null); setKodPosle(kod); naPrijavu(); }}
+          onOtvori={async uuid => { await VoiceService.zaustavi(); idiNa({ ime: 'beleska', uuid }); }}
+        />
+      )}
       {stigli.length > 0 && (
         <View style={st.podsetnik} accessibilityLiveRegion="assertive">
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -273,6 +300,7 @@ function Aplikacija() {
           <DugmeIkona ikona="zatvori" naziv="Skloni podsetnik" onPress={() => setStigli(l => l.slice(1))} />
         </View>
       )}
+      {zakljucano && <Zakljucano />}
     </SafeAreaProvider>
   );
 }

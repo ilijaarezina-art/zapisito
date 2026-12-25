@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrevlacivaLista from '../components/PrevlacivaLista';
 import { podesavanja, usePodesavanja, Vrsta } from '../services/podesavanja';
@@ -7,12 +7,16 @@ import { postaviPodsetnik } from '../services/podsetnici';
 import { opisPodsetnika, prepoznajPodsetnik, Podsetnik } from '../services/podsetnikLogika';
 import type { Proba } from '../services/pretplata';
 import { bezPraznihRedova, jeZapisnik, POLJA_ZAPISNIKA, poljeZapisnika, prazna, upisiPolje } from '../services/sabloni';
+import { slika, spoji } from '../services/spajanje';
+import { SyncService } from '../services/sync';
 import { VoiceService } from '../services/voiceService';
 import { novaStavka, sveOznake, tekstIzStavki, tipBeleske, uArhivi } from '../services/pregled';
-import { LokalniPodsetnik, MetaBeleske, StavkaSpecifikacije, stavkeNabavke, StorageService } from '../services/storage';
+import { Deljeno, LokalniPodsetnik, MetaBeleske, StavkaSpecifikacije, stavkeNabavke, StorageService } from '../services/storage';
 import { Cip, DugmeIkona, DugmeSaNazivom } from '../ui/Dugmad';
 import { DugmeGovora, useGovor } from '../ui/Govor';
+import Fotografije from '../ui/Fotografije';
 import Ikona from '../ui/Ikona';
+import { opisDeljenja, PanelZajednicke } from '../ui/Zajednicka';
 import { PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
 import { useTraka } from '../ui/Traka';
@@ -49,7 +53,8 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
   const [nabavka, setNabavka] = useState(false);
   const [kreirana, setKreirana] = useState('');
   const [oznake, setOznake] = useState<string[]>([]);
-  const [panel, setPanel] = useState<'boja' | 'oznake' | 'podeli' | 'jos' | 'podsetnik' | null>(null);
+  const [panel, setPanel] = useState<'boja' | 'oznake' | 'podeli' | 'jos' | 'podsetnik' | 'zajednicka' | null>(null);
+  const [deljeno, setDeljeno] = useState<Deljeno | null>(null);
   const [prevlaci, setPrevlaci] = useState(false);
   const [zavrseneOtvorene, setZavrseneOtvorene] = useState(true);
   const [fokus, setFokus] = useState<string | null>(null);
@@ -78,6 +83,7 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
       setStavke(pocetne);
       setNabavka(!!b && tipBeleske(b) === 'nabavka');
       setMeta(b?.meta || {});
+      setDeljeno(b?.deljeno || null);
       setArhivirana(b ? uArhivi(b) : false);
       setKreirana(b?.kreirano_na_uredjaju || '');
       setUcitano(true);
@@ -101,7 +107,11 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
 
   // Upisi idu jedan za drugim, da nova beleška ne bi nastala dvaput
   const lanac = useRef<Promise<any>>(Promise.resolve());
-  const sacuvaj = useCallback(() => (lanac.current = lanac.current.then(upisi, upisi)) as Promise<string | null>, [upisi]);
+  const upisuje = useRef(0);
+  const sacuvaj = useCallback(() => {
+    upisuje.current++;
+    return (lanac.current = lanac.current.then(upisi, upisi).finally(() => { upisuje.current--; })) as Promise<string | null>;
+  }, [upisi]);
 
   const promeni = (izmena: Partial<{ naslov: string; stavke: Stavka[] }>) => {
     stanje.current = { ...stanje.current, ...izmena };
@@ -117,6 +127,63 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
     const a = AppState.addEventListener('change', s => { if (s !== 'active') sacuvaj(); });
     return () => { a.remove(); sacuvaj().finally(zatvori); };
   }, [sacuvaj]);
+
+  // ---------------- Zajednička lista: tuđe izmene stižu dok je otvorena ----------------
+  const slusaRef = useRef<string | null>(null);
+  slusaRef.current = slusa;
+  const prevlaciRef = useRef(prevlaci);
+  prevlaciRef.current = prevlaci;
+  const zajednicka = !!deljeno;
+  useEffect(() => {
+    const id = uuidRef.current;
+    if (!zajednicka || !id) return;
+    let ziv = true, pita = false;
+    let zapamceno: LokalniPodsetnik | null = null; // ono što je na ekranu bilo u času kad je počeo upis
+    const prekini = StorageService.uzivo(id, {
+      sacuvaj,
+      slobodan: () => {
+        if (izmenjeno.current || upisuje.current || slusaRef.current || zive.current.length || prevlaciRef.current) return false;
+        zapamceno = saEkrana();
+        return true;
+      },
+      postavi: b => {
+        if (!ziv) return;
+        if (!b) {
+          ziv = false;
+          izmenjeno.current = false;
+          clearTimeout(tajmer.current);
+          Alert.alert('Lista više nije zajednička', 'Osoba koja ju je delila obrisala je listu, prekinula deljenje ili vas uklonila sa nje.');
+          return onNazad();
+        }
+        // Nešto je ukucano baš dok je upis trajao: spaja se, kao i izmene sa dva uređaja
+        const novo = izmenjeno.current && zapamceno ? { ...b, ...spoji(slika(zapamceno), slika({ ...saEkrana(), meta: b.meta }), slika(b)).spojena } : b;
+        const stavkeNove = (novo.stavke || []).map(saId);
+        const prazne = stanje.current.stavke.filter(s => !s.opis.trim() && !stavkeNove.some(x => x.id === s.id));
+        const sve = [...stavkeNove, ...prazne];
+        const noviNaslov = (novo.naslov || '') === stanje.current.naslov.trim() ? stanje.current.naslov : novo.naslov || '';
+        stanje.current = { naslov: noviNaslov, stavke: sve.length ? sve : [saId(novaStavka())] };
+        setNaslov(noviNaslov);
+        setStavke(stanje.current.stavke);
+        setMeta(b.meta || {});
+        setDeljeno(b.deljeno || null);
+      }
+    });
+    const saEkrana = (): LokalniPodsetnik => ({ tip_zabelezke: nabavka ? 'nabavka' : 'beleska', meta: metaRef.current, je_zavrseno: false, naslov: stanje.current.naslov.trim(), stavke: stanje.current.stavke.filter(x => x.opis.trim()) } as LokalniPodsetnik);
+    // Kratko pitanje na nekoliko sekundi, a cela sinhronizacija samo kad ima nečeg novog
+    const proveri = async () => {
+      if (pita || !ziv || AppState.currentState !== 'active') return;
+      pita = true;
+      try {
+        const [b, k] = await Promise.all([StorageService.getPodsetnik(id), StorageService.getKorisnik()]);
+        if (!b || !k) return;
+        const novo = !b.is_synced || (await SyncService.pozovi('lista', k.token, { radnja: 'stanje', uuid_lokalni: id }).then(r => r.ok && typeof r.podaci?.verzija === 'number' && r.podaci.verzija !== b.verzija));
+        if (novo && ziv) await SyncService.izvrsiSinhronizaciju();
+      } finally { pita = false; }
+    };
+    proveri();
+    const t = setInterval(proveri, 4000);
+    return () => { ziv = false; clearInterval(t); prekini(); };
+  }, [zajednicka, nabavka, sacuvaj]);
 
   const nazad = useCallback(async () => {
     await VoiceService.zaustavi(); // i poslednje izgovorene reči ulaze u belešku
@@ -278,6 +345,8 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
   const c = boja(kljucBoje(meta.boja, kljucGovora as Vrsta));
   const podsetnik = opisPodsetnika({ meta } as LokalniPodsetnik);
 
+  const procitajDeljeno = () => { StorageService.getPodsetnik(uuidRef.current!).then(b => { if (b) { setDeljeno(b.deljeno || null); setMeta(b.meta || {}); } }); };
+  const deljiva = nabavka || (kucice && !zapisnik) || !!deljeno;
   const deljenje = akcijeDeljenja(nabavka ? 'nabavka' : 'beleska', async () => { const id = await sacuvaj(); return id ? StorageService.getPodsetnik(id) : null; });
 
   const red = (s: Stavka) => {
@@ -325,11 +394,22 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
       {!ucitano ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
         <ScrollView ref={skrol} style={{ flex: 1 }} scrollEnabled={!prevlaci} contentContainerStyle={st.sadrzaj} keyboardShouldPersistTaps="handled">
           <Text style={st.vrsta} accessibilityRole="header">{vrsta}</Text>
+          {!!deljeno && (
+            <Pressable accessibilityRole="button" onPress={() => setPanel('zajednicka')} style={({ pressed }) => [st.deljeno, pressed && { opacity: 0.6 }]}>
+              <Ikona naziv="ljudi" velicina={20} boja={B.akcenat} />
+              <Text style={st.deljenoTekst}>{opisDeljenja(deljeno)}</Text>
+            </Pressable>
+          )}
           {!!uputstvo && <Text style={st.uputstvo}>{uputstvo}</Text>}
           <Text style={st.nazivPolja}>Naslov</Text>
           <TextInput
             style={st.naslov} value={naslov} onChangeText={t => promeni({ naslov: t.replace(/\n/g, ' ') })} multiline scrollEnabled={false}
             placeholder="Upišite naslov" placeholderTextColor={B.nagovestaj} accessibilityLabel="Naslov"
+          />
+          <Fotografije
+            slike={meta.slike || []} uuid={uuidRef.current} oznaka={osiguraj}
+            onDodaj={async nove => { await StorageService.dodajSlike(await osiguraj(), nove); setMeta(x => ({ ...x, slike: [...(x.slike || []), ...nove] })); }}
+            onUkloni={async id => { await StorageService.ukloniSliku(await osiguraj(), id); setMeta(x => ({ ...x, slike: (x.slike || []).filter(s => s.id !== id) })); }}
           />
           {delovi.map(s => {
             const { naziv, vrednost } = poljeZapisnika(s.opis)!;
@@ -445,14 +525,28 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
       )}
       {panel === 'boja' && <PanelBoja izabrana={kljucBoje(meta.boja, kljucGovora as Vrsta)} onIzaberi={k => promeniMetu({ boja: k })} onZatvori={() => setPanel(null)} />}
       {panel === 'oznake' && <PanelOznaka sve={oznake} izabrane={meta.oznake || []} onPromena={o => promeniMetu({ oznake: o })} onZatvori={() => setPanel(null)} />}
-      {panel === 'podeli' && <PanelAkcija naslov="Pošalji ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
+      {panel === 'podeli' && (
+        <PanelAkcija
+          naslov="Pošalji ili sačuvaj" onZatvori={() => setPanel(null)}
+          akcije={[
+            ...(deljiva ? [{ naziv: 'Zajednička lista', opis: deljeno ? 'Ko je na listi i poziv za nove' : 'Dopunjavajte je zajedno, svako sa svog telefona', proba: 'zajednicke' as const, ikona: 'ljudi' as const, onPress: async () => { await osiguraj(); setPanel('zajednicka'); } }] : []),
+            ...deljenje
+          ]}
+        />
+      )}
+      {panel === 'zajednicka' && uuidRef.current && (
+        <PanelZajednicke
+          uuid={uuidRef.current} naslov={naslov} onNapustena={onNazad}
+          onPromena={procitajDeljeno} onZatvori={() => { setPanel(null); procitajDeljeno(); }}
+        />
+      )}
       {panel === 'jos' && (
         <PanelAkcija
           naslov={naslov || 'Beleška'} onZatvori={() => setPanel(null)}
           akcije={[
             ...(nabavka ? [] : [{ naziv: kucice ? 'Sakrij kućice' : 'Prikaži kućice', ikona: 'kvaka' as const, onPress: () => promeniMetu({ kucice: !kucice }) }]),
             ...(zavrsene.length ? [{ naziv: 'Skini sve kvačice', ikona: 'vrati' as const, onPress: () => promeni({ stavke: stanje.current.stavke.map(s => ({ ...s, kupljeno: false })) }) }] : []),
-            { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { if (!(await potvrdiKorpu())) return; await promeniMetu({ obrisana: new Date().toISOString() }); onNazad(); } }
+            { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { if (!(await potvrdiKorpu({ deljeno }))) return; await promeniMetu({ obrisana: new Date().toISOString() }); onNazad(); } }
           ]}
         />
       )}
@@ -469,6 +563,8 @@ const st = stilovi(() => ({
   sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', paddingHorizontal: 8, paddingBottom: 32 },
   naslov: { fontSize: 26, lineHeight: 33, fontWeight: '700', color: B.tekst, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 6, ...bezOkvira },
   vrsta: { fontSize: 15, fontWeight: '700', color: B.akcenat, paddingHorizontal: 12, marginBottom: 8 },
+  deljeno: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12, marginBottom: 4 },
+  deljenoTekst: { flexShrink: 1, fontSize: 15, lineHeight: 21, fontWeight: '600', color: B.akcenat },
   slusam: { fontSize: 15, fontWeight: '600', color: B.tekst, textAlign: 'center', paddingBottom: 8 },
   uputstvo: { fontSize: 15, lineHeight: 22, color: B.tekst, backgroundColor: B.akcenatSvetli, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, marginHorizontal: 8, marginBottom: 12 },
   nazivPolja: { fontSize: 14, fontWeight: '600', color: B.prigusen, paddingHorizontal: 12, marginTop: 4 },

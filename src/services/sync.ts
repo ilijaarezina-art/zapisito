@@ -1,5 +1,7 @@
 import { podesavanja, promeniPodesavanja } from './podesavanja';
 import { imaNeposlatih, procitajPravila } from './pretplata';
+import { base64Slike, sveSlike, upisiSliku } from './slike';
+import { neuskladjene, PosaoSlike } from './slikeLogika';
 import { StorageService } from './storage';
 
 export const DEFAULT_API_URL = 'https://bookmymusic.rs/zapisito/api.php';
@@ -110,6 +112,53 @@ async function uskladiFirmu(korisnikId: number, token: string, naServeru: unknow
   if (r.ok && d?.firma?.podaci) await StorageService.primeniFirmu(korisnikId, d.firma, moja?.izmenjeno || 0);
 }
 
+// ---------------- Fotografije ----------------
+const slusaociSlika = new Set<(id: string) => void>();
+/** Javlja kad je fotografija sa drugog uređaja stigla na ovaj. */
+export function naSliku(f: (id: string) => void): () => void {
+  slusaociSlika.add(f);
+  return () => { slusaociSlika.delete(f); };
+}
+let slikeUToku = false;
+let slikeCekajuDo = 0; // server je pun ili još ne zna za fotografije
+const nemaIhDo = new Map<string, number>(); // drugi uređaj ih još nije poslao
+
+/** Ide posle beležaka i ne zadržava ih: fotografije su mnogo veće. Prekid veze ne smeta, nastavlja se sledeći put. */
+async function uskladiSlike(korisnikId: number, token: string): Promise<void> {
+  if (slikeUToku || Date.now() < slikeCekajuDo) return;
+  slikeUToku = true;
+  try {
+    const { saljem, preuzimam } = neuskladjene(await StorageService.getSviPodsetnici(), korisnikId, new Set(await sveSlike()), await StorageService.getPoslateSlike());
+    const nedostaju = preuzimam.filter(x => !((nemaIhDo.get(x.kljuc) || 0) > Date.now()));
+    const sve = [...saljem, ...nedostaju].slice(0, 200);
+    if (!sve.length) return;
+    const pitaj = await SyncService.pozovi('slike_stanje', token, { slike: sve.map(x => ({ u: x.uuid, id: x.id })) });
+    if (!pitaj.ok || !Array.isArray(pitaj.podaci?.ima)) { slikeCekajuDo = Date.now() + 60000; return; }
+    const ima = new Set<string>(pitaj.podaci.ima.map((x: any) => `${x.u}|${x.id}`));
+    const naServeru = (x: PosaoSlike) => ima.has(`${x.uuid}|${x.id}`);
+    await StorageService.zapamtiPoslate(sve.filter(naServeru).map(x => x.kljuc));
+    for (const x of sve) {
+      if ((await StorageService.getKorisnik())?.id !== korisnikId) return; // odjava u međuvremenu
+      if (saljem.includes(x)) {
+        if (naServeru(x)) continue;
+        const podaci = await base64Slike(x.id);
+        if (!podaci) continue;
+        const r = await SyncService.pozovi('slika_posalji', token, { uuid_lokalni: x.uuid, id: x.id, podaci });
+        if (!r.ok) { slikeCekajuDo = Date.now() + (r.podaci ? 10 * 60000 : 20000); return; }
+        await StorageService.zapamtiPoslate([x.kljuc]);
+      } else if (!naServeru(x)) nemaIhDo.set(x.kljuc, Date.now() + 60000);
+      else {
+        const r = await SyncService.pozovi('slika', token, { uuid_lokalni: x.uuid, id: x.id });
+        if (!r.ok || typeof r.podaci?.podaci !== 'string') { slikeCekajuDo = Date.now() + 20000; return; }
+        await upisiSliku(x.id, r.podaci.podaci);
+        slusaociSlika.forEach(f => f(x.id));
+      }
+    }
+  } catch (e) {
+    slikeCekajuDo = Date.now() + 60000; // nema mesta na uređaju ili je veza pukla
+  } finally { slikeUToku = false; }
+}
+
 async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhronizacije> {
   try {
     const korisnik = await StorageService.getKorisnik();
@@ -129,11 +178,12 @@ async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhron
       else potvrdjena.push(b);
     }
 
+    await StorageService.sacuvajZive();
     const unosi = await StorageService.getZaSlanje(korisnik.id);
     const poslato = new Map(unosi.map(b => [b.uuid_lokalni, b]));
     const odgovor = await posalji('sync', korisnik.token, {
       verzija_api: 3,
-      lokalni_unosi: unosi.map(({ osnova, izKopije, izmenjeno, ...b }) => b)
+      lokalni_unosi: unosi.map(({ osnova, izKopije, izmenjeno, deljeno, ...b }) => b)
     });
     const podaci = await odgovor.json().catch(() => ({}));
     if (!odgovor.ok) {
@@ -168,6 +218,7 @@ async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhron
     // Isto važi i za tek spojene beleške, da ih drugi uređaj dobije bez čekanja
     const kopija = ranijihKopija + ishod.kopija;
     if (krug < 3 && ((cuva && !cuvao) || ishod.spojeno)) return sinhronizuj(krug + 1, kopija);
+    uskladiSlike(korisnik.id, korisnik.token);
     const preostalo = (await StorageService.getZaSlanje(korisnik.id)).length;
     return {
       uspeh: true,

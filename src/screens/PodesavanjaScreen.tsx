@@ -5,9 +5,12 @@ import { Podesavanja, promeniPodesavanja, usePodesavanja } from '../services/pod
 import { KorisnikCache, StorageService } from '../services/storage';
 import { dodajNaPocetniEkran, useMozeDodati } from '../services/brzoSnimanje';
 import { obrisiNeposlate } from '../services/greske';
+import { promeniVreme, usePin } from '../services/pin';
+import { ZAKLJUCAJ_POSLE } from '../services/pinLogika';
 import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
+import { PanelPina } from '../ui/Pin';
 import Verzija from '../ui/Verzija';
 import { B, jeTamna, POZADINE, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
@@ -64,6 +67,10 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
   const naWebu = Platform.OS === 'web';
   const mozeDodati = useMozeDodati();
   const [rucno, setRucno] = useState(false);
+  const { pin, zakljucano } = usePin();
+  const [radnjaPina, setRadnjaPina] = useState<'novi' | 'promeni' | 'iskljuci' | null>(null);
+  const [porukaPina, setPorukaPina] = useState('');
+  const otvoriPin = (r: 'novi' | 'promeni' | 'iskljuci') => { setPorukaPina(''); setRadnjaPina(r); };
 
   const vreme = (kljuc: 'jutro' | 'vece', naziv: string) => (
     <BiracVremena
@@ -119,6 +126,24 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
         </View>
 
         <View style={st.blok}>
+          <Text style={st.podnaslov} accessibilityRole="header">Zaključavanje</Text>
+          <Text style={st.tekst}>Uz PIN niko ko uzme vaš {naWebu ? 'računar' : 'telefon'} ne može da otvori ZapišiTo i vidi beleške i podatke o klijentima. Naslov podsetnika se i dalje vidi u obaveštenju.</Text>
+          {prekidac('Traži PIN pri otvaranju', !!pin, () => otvoriPin(pin ? 'iskljuci' : 'novi'))}
+          {!!porukaPina && <Text style={st.tekst} accessibilityLiveRegion="polite">{porukaPina}</Text>}
+          {!!pin && (
+            <>
+              <View style={st.polje}>
+                <Text style={st.oznaka}>Ponovo traži PIN kad se vratite u aplikaciju</Text>
+                <View style={st.cipovi}>
+                  {ZAKLJUCAJ_POSLE.map(s => <Cip key={s} tekst={!s ? 'Odmah' : s === 60 ? 'Posle 1 minuta' : `Posle ${s / 60} minuta`} aktivan={pin.posle === s} onPress={() => promeniVreme(s)} />)}
+                </View>
+              </View>
+              <Dugme tekst="Promeni PIN" vrsta="sporedno" onPress={() => otvoriPin('promeni')} />
+            </>
+          )}
+        </View>
+
+        <View style={st.blok}>
           <Text style={st.podnaslov} accessibilityRole="header">Podsetnici</Text>
           <Text style={st.tekst}>Vreme koje se nudi za podsetnik i koje važi kad kažete samo „sutra ujutru“ ili „večeras“.</Text>
           <View style={{ flexDirection: 'row', gap: 12 }}>
@@ -148,6 +173,7 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
           <Verzija />
         </View>
       </ScrollView>
+      {radnjaPina && !zakljucano && <PanelPina radnja={radnjaPina} onOdustani={() => setRadnjaPina(null)} onGotovo={p => { setRadnjaPina(null); setPorukaPina(p); }} />}
     </View>
   );
 }

@@ -2,7 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { BeleskeBaza } from './beleskeBaza';
 import { novaStavka, stavkeIzTeksta } from './pregled';
-import { Brisanje, OdgovorSync, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
+import { obrisiSlike, sveSlike } from './slike';
+import { kljucSlike, Slicica, suvisne } from './slikeLogika';
+import { Brisanje, kaoSvoja, OdgovorSync, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
 import { podesavanja } from './podesavanja';
 import { BESPLATNO, dodajProbu, praznoStanjeProba, pretplataVazi, primeniProbe, Proba, StanjeProba } from './pretplata';
 import { isto, saOznakama, slika, Slika, spoji } from './spajanje';
@@ -42,6 +44,9 @@ export interface MetaBeleske {
   predracun?: Predracun | null;
   /** Poreski podaci klijenta koji je firma. */
   kupac?: Kupac | null;
+  slike?: Slicica[];
+  /** Vlasnik je uključio deljenje, pa lista ide na server i bez pretplate ako je tako podešeno. */
+  deljena?: boolean;
 }
 
 export interface LokalniPodsetnik {
@@ -79,6 +84,20 @@ export interface LokalniPodsetnik {
   osnova?: Slika;
   /** Vraćena iz rezervne kopije i još nije upoređena sa serverom. */
   izKopije?: boolean;
+  /** Zajednička lista. Ovo određuje server. */
+  deljeno?: Deljeno | null;
+}
+
+export interface Deljeno { uloga: 'vlasnik' | 'clan'; /** Ime onoga ko deli, kad to nije ovaj korisnik. */ vlasnik: string | null; /** Koliko se osoba pridružilo. */ clanova: number }
+
+/** Otvorena zajednička lista: tuđe izmene ulaze u nju dok je na ekranu. */
+export interface ZiviEkran {
+  /** Upisuje ono što je na ekranu. */
+  sacuvaj(): Promise<unknown>;
+  /** Ništa ne čeka upis i ne diktira se, pa smeju da uđu tuđe izmene. */
+  slobodan(): boolean;
+  /** Novo stanje, ili null kad lista više nije dostupna. */
+  postavi(b: LokalniPodsetnik | null): void;
 }
 
 /** Nedovršeno snimanje iz verzija pre 1.0.27. */
@@ -110,6 +129,8 @@ const STORAGE_KEYS = {
   BRISANJA: 'zapisito_brisanja_v1',
   NACRT: 'zapisito_nacrt_v1',
   PROBE: 'zapisito_probe_v3',
+  /** Fotografije za koje se zna da su na serveru. */
+  POSLATE_SLIKE: 'zapisito_slike_poslate_v1',
   /** Poseban zapis za svaki nalog. */
   FIRMA: 'zapisito_firma_v1_'
 };
@@ -143,6 +164,7 @@ const izmenjena = (b: LokalniPodsetnik, izmene: Partial<LokalniPodsetnik>): Loka
   // Ekran može da drži stariju kopiju, a ova polja vodi sinhronizacija
   uuid_lokalni: b.uuid_lokalni,
   server_id: b.server_id,
+  deljeno: b.deljeno,
   vlasnik_id: b.vlasnik_id,
   verzija: b.verzija,
   osnova: b.is_synced ? slika(b) : b.osnova,
@@ -153,6 +175,7 @@ const izmenjena = (b: LokalniPodsetnik, izmene: Partial<LokalniPodsetnik>): Loka
 
 /** Beleške otvorene na ekranu: sinhronizacija ih ne menja dok se ne zatvore. */
 const otvorene = new Map<string, number>();
+const zivi = new Map<string, ZiviEkran>();
 
 const sveSaTelefona = () => BeleskeBaza.sve(stareBeleske);
 
@@ -267,6 +290,45 @@ export const StorageService = {
     };
   },
 
+  /** Zajednička lista na ekranu. Vraća funkciju za prekid. */
+  uzivo(uuid: string, e: ZiviEkran): () => void {
+    zivi.set(uuid, e);
+    return () => { if (zivi.get(uuid) === e) zivi.delete(uuid); };
+  },
+  async sacuvajZive(): Promise<void> { for (const e of [...zivi.values()]) await e.sacuvaj(); },
+
+  // ---------------- Fotografije ----------------
+  async dodajSlike(uuid: string, nove: Slicica[]): Promise<void> {
+    const b = await this.getPodsetnik(uuid);
+    if (b) await this.azurirajMetu(uuid, { slike: [...(b.meta?.slike || []), ...nove] });
+  },
+  async ukloniSliku(uuid: string, id: string): Promise<void> {
+    const b = await this.getPodsetnik(uuid);
+    if (!b) return;
+    await this.azurirajMetu(uuid, { slike: (b.meta?.slike || []).filter(s => s.id !== id) });
+    await this.ocistiSlike([id]);
+  },
+  /** Briše sa uređaja slike koje nijedna beleška ne koristi. Navedene odmah, a ostale kad prođe dan od nastanka. */
+  async ocistiSlike(odmah: string[] = []): Promise<void> {
+    try {
+      const ids = await sveSlike();
+      if (!ids.length) return;
+      await redom(async () => {
+        const sve = await sveSaTelefona();
+        await obrisiSlike([...new Set([...suvisne(ids, sve), ...suvisne(odmah, sve, Infinity)])]);
+      });
+    } catch (e) { /* ostaje za sledeće pokretanje */ }
+  },
+  async getPoslateSlike(): Promise<Set<string>> { return new Set(await citajJson<string[]>(STORAGE_KEYS.POSLATE_SLIKE, [])); },
+  /** Zadržava samo oznake beležaka kojih još ima. */
+  async zapamtiPoslate(kljucevi: string[]): Promise<void> {
+    return redom(async () => {
+      const vaze = new Set((await sveSaTelefona()).flatMap(b => (b.server_id ? (b.meta?.slike || []).map(s => kljucSlike(b.server_id!, s.id)) : [])));
+      const sve = new Set([...(await citajJson<string[]>(STORAGE_KEYS.POSLATE_SLIKE, [])), ...kljucevi]);
+      await AsyncStorage.setItem(STORAGE_KEYS.POSLATE_SLIKE, JSON.stringify([...sve].filter(k => vaze.has(k))));
+    });
+  },
+
   async napraviBelesku(tekst: string): Promise<LokalniPodsetnik> {
     const stavke = stavkeIzTeksta(tekst);
     return this.sacuvajPodsetnik({
@@ -321,8 +383,10 @@ export const StorageService = {
   },
 
   async obrisiPodsetnik(uuid: string): Promise<void> {
-    return redom(async () => {
+    let slike: string[] = [];
+    await redom(async () => {
       const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
+      slike = (b?.meta?.slike || []).map(s => s.id);
       if (b?.vlasnik_id != null) {
         // Pamti se dok server ne potvrdi, da se beleška ne bi vratila sa servera
         const brisanja = await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, []);
@@ -331,6 +395,7 @@ export const StorageService = {
       }
       await BeleskeBaza.obrisi([uuid], stareBeleske);
     });
+    if (slike.length) await this.ocistiSlike(slike);
   },
 
   // ---------------- Sinhronizacija ----------------
@@ -350,13 +415,26 @@ export const StorageService = {
   },
 
   async primeniSinhronizaciju(odgovor: OdgovorSync, poslato: Map<string, LokalniPodsetnik>, potvrdjenaBrisanja: Brisanje[], korisnikId: number): Promise<{ spojeno: number; kopija: number }> {
-    return redom(async () => {
+    let slikeObrisanih: string[] = [];
+    const ishod = await redom(async () => {
       const brisanja = [...potvrdjenaBrisanja, ...(await citajJson<Brisanje[]>(STORAGE_KEYS.BRISANJA, []))];
-      const r = primeniOdgovor(await sveSaTelefona(), odgovor, poslato, brisanja, korisnikId, { slika, isto, spoji }, new Set(otvorene.keys()), noviUuid);
+      const zauzete = new Set(otvorene.keys());
+      const uzivo = new Map<string, ZiviEkran>();
+      zivi.forEach((e, uuid) => { if (e.slobodan()) { zauzete.delete(uuid); uzivo.set(uuid, e); } else zauzete.add(uuid); });
+      const pre = new Map((await sveSaTelefona()).map(b => [b.uuid_lokalni, b]));
+      const r = primeniOdgovor([...pre.values()], odgovor, poslato, brisanja, korisnikId, { slika, isto, spoji }, zauzete, noviUuid);
       if (r.upisi.length) await BeleskeBaza.upisi(r.upisi, stareBeleske);
       if (r.obrisi.length) await BeleskeBaza.obrisi(r.obrisi, stareBeleske);
+      slikeObrisanih = r.obrisi.flatMap(u => (pre.get(u)?.meta?.slike || []).map(s => s.id));
+      for (const [uuid, e] of uzivo) {
+        if (r.obrisi.includes(uuid)) { e.postavi(null); continue; }
+        const staro = pre.get(uuid), novo = r.upisi.find(b => b.uuid_lokalni === uuid);
+        if (novo && staro && !(isto(slika(staro), slika(novo)) && JSON.stringify(staro.deljeno || null) === JSON.stringify(novo.deljeno || null))) e.postavi(novo);
+      }
       return r;
     });
+    if (slikeObrisanih.length) await this.ocistiSlike(slikeObrisanih);
+    return ishod;
   },
 
   // ---------------- Nacrt (nedovršen unos) ----------------
@@ -404,18 +482,24 @@ export const StorageService = {
    * Na telefonu beleške ostaju. Na webu (računar može da bude zajednički) uklanjaju se one
    * koje su bezbedno na serveru, a neposlate ostaju da ne bi bile izgubljene.
    */
-  async odjavi(): Promise<void> {
+  async odjavi(nalogObrisan = false): Promise<void> {
     return redom(async () => {
       const k = await this.getKorisnik();
       if (k) {
         const sve = await sveSaTelefona(); // pre brisanja naloga, zbog prenosa starih beležaka
         await AsyncStorage.setItem(STORAGE_KEYS.POSLEDNJI_KORISNIK, JSON.stringify(k.id));
         if (Platform.OS === 'web') {
-          const naServeru = sve.filter(b => b.vlasnik_id === k.id && b.is_synced).map(b => b.uuid_lokalni);
-          await BeleskeBaza.obrisi(naServeru, stareBeleske);
+          const poslate = await this.getPoslateSlike();
+          const naServeru = sve.filter(b => b.vlasnik_id === k.id && b.is_synced && (b.meta?.slike || []).every(s => poslate.has(kljucSlike(b.server_id!, s.id))));
+          await BeleskeBaza.obrisi(naServeru.map(b => b.uuid_lokalni), stareBeleske);
+          const idu = new Set(naServeru.map(b => b.uuid_lokalni));
+          const slike = naServeru.flatMap(b => (b.meta?.slike || []).map(s => s.id));
+          await obrisiSlike(suvisne(slike, sve.filter(b => !idu.has(b.uuid_lokalni)), Infinity));
           if ((await citajFirmu(k.id))?.poslato) await AsyncStorage.removeItem(kljucFirme(k.id));
         }
       }
+      // Obrisan nalog više nije ničiji, pa ni podaci na uređaju ne čekaju njegovu ponovnu prijavu
+      if (nalogObrisan) await AsyncStorage.removeItem(STORAGE_KEYS.POSLEDNJI_KORISNIK);
       await AsyncStorage.removeItem(STORAGE_KEYS.KORISNIK);
       await AsyncStorage.removeItem(STORAGE_KEYS.LICENCA);
     });
@@ -425,10 +509,14 @@ export const StorageService = {
   async odvojOdNaloga(korisnikId: number): Promise<void> {
     return redom(async () => {
       const njegove = (await sveSaTelefona()).filter(b => b.vlasnik_id === korisnikId);
+      // Tuđa zajednička lista na serveru i dalje postoji, pa ovde ostaje samo njena kopija, sa svojom oznakom
+      const tudje = njegove.filter(b => b.deljeno?.uloga === 'clan').map(b => b.uuid_lokalni);
       await BeleskeBaza.upisi(
-        njegove.map(b => ({ ...b, vlasnik_id: null, server_id: undefined, verzija: undefined, osnova: undefined, is_synced: false })),
+        njegove.map(b => ({ ...kaoSvoja(b, tudje.includes(b.uuid_lokalni) ? noviUuid() : b.uuid_lokalni), vlasnik_id: null })),
         stareBeleske
       );
+      if (tudje.length) await BeleskeBaza.obrisi(tudje, stareBeleske);
+      await AsyncStorage.removeItem(STORAGE_KEYS.POSLATE_SLIKE);
       await prenesiFirmu(korisnikId, null);
     });
   },
@@ -463,6 +551,9 @@ export const StorageService = {
   async sacuvajLicencu(licenca: LicencaCache): Promise<void> {
     await AsyncStorage.setItem(STORAGE_KEYS.LICENCA, JSON.stringify(licenca));
   },
+
+  /** Nalog čije su beleške na ovom uređaju, i posle odjave. */
+  getVlasnik: aktivniVlasnik,
 
   async getKorisnik(): Promise<KorisnikCache | null> {
     const raw = await AsyncStorage.getItem(STORAGE_KEYS.KORISNIK);

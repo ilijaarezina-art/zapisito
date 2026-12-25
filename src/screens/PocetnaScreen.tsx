@@ -36,6 +36,7 @@ interface Props {
   onKlijenti: () => void;
   onZarada: () => void;
   onFirma: () => void;
+  onPridruzi: () => void;
 }
 
 /** Koliko beležaka kategorija prikazuje pre dugmeta „Prikaži sve“. */
@@ -177,7 +178,7 @@ export default function PocetnaScreen(p: Props) {
     ponudiPonistavanje(da ? 'Posao je naplaćen.' : 'Posao čeka naplatu.', () => izmeni(b, { naplaceno: pre }));
   };
   const obrisiZauvek = async (za: LokalniPodsetnik[], naslov: string) => {
-    if (!(await potvrdi(naslov, 'Ovo ne može da se vrati.', 'Obriši'))) return;
+    if (!(await potvrdi(naslov, za.some(b => b.deljeno?.uloga === 'vlasnik' && b.deljeno.clanova) ? 'Zajednička lista nestaje i svima sa kojima je delite. Ovo ne može da se vrati.' : za.some(b => b.deljeno?.uloga === 'clan') ? 'Sa zajedničke liste izlazite, a ostalima ona ostaje. Ovo ne može da se vrati.' : 'Ovo ne može da se vrati.', 'Obriši'))) return;
     for (const b of za) await StorageService.obrisiPodsetnik(b.uuid_lokalni);
     await ucitaj();
     sinhronizuj();
@@ -386,6 +387,7 @@ export default function PocetnaScreen(p: Props) {
           moji={sabloni} onZatvori={zatvoriPanel} onPrazna={p.onNova}
           onIzaberi={izSablona}
           onObrisi={s => obrisiZauvek([s], 'Obrisati šablon?')}
+          onPridruzi={p.onPridruzi}
         />
       )}
       {panel?.vrsta === 'podsetnik' && izabrana && (

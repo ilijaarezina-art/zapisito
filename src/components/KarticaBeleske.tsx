@@ -7,6 +7,8 @@ import { kategorija, poljeZapisnika } from '../services/sabloni';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { NAJVISE_STAVKI_NA_KARTICI, tipBeleske } from '../services/pregled';
 import { DugmeIkona } from '../ui/Dugmad';
+import { Fotografija } from '../ui/Fotografije';
+import { opisDeljenja } from '../ui/Zajednicka';
 import Ikona from '../ui/Ikona';
 import { bojaBeleske, IZGLED } from '../ui/izgled';
 import { B, nazivTipa, stilovi } from '../ui/tema';
@@ -38,7 +40,9 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
   const podatak = podatakTipa(b);
   const podsetnik = opisPodsetnika(b);
   const naslov = b.naslov || (tip === 'zakazano' || tip === 'posao' ? b.klijent_ime : '');
-  const opis = naslov || stavke[0]?.opis || b.opis_zadatka || 'Prazna beleška';
+  const slike = b.meta?.slike || [];
+  const deljeno = opisDeljenja(b.deljeno);
+  const opis = naslov || stavke[0]?.opis || b.opis_zadatka || (slike.length ? 'Fotografija' : 'Prazna beleška');
 
   return (
     <View style={[st.kartica, { backgroundColor: c.podloga, borderColor: c.linija }]}>
@@ -47,6 +51,8 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
         accessibilityRole="button" accessibilityLabel={`Otvori: ${opis}, ${vrsta.naziv}`}
         style={({ pressed }) => [st.sadrzaj, pressed && { opacity: 0.6 }]}
       >
+        {slike.length > 0 && <Fotografija id={slike[0].id} style={st.slika} />}
+        {slike.length > 1 && <Text style={st.podatak}>Fotografija: {slike.length}</Text>}
         {!!naslov && <Text style={st.naslov} numberOfLines={3}>{naslov}</Text>}
         {!!podatak && <Text style={st.podatak}>{podatak}</Text>}
         {poredjane.slice(0, NAJVISE_STAVKI_NA_KARTICI).map((s, i) => (
@@ -59,7 +65,13 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
         ))}
         {stavke.length > NAJVISE_STAVKI_NA_KARTICI && <Text style={st.podatak}>još {stavke.length - NAJVISE_STAVKI_NA_KARTICI}</Text>}
         {!stavke.length && !!b.opis_zadatka && <Text style={st.stavkaTekst} numberOfLines={5}>{b.opis_zadatka}</Text>}
-        {!b.naslov && !stavke.length && !b.opis_zadatka && !podatak && <Text style={st.podatak}>Prazna beleška</Text>}
+        {!b.naslov && !stavke.length && !b.opis_zadatka && !podatak && !slike.length && <Text style={st.podatak}>Prazna beleška</Text>}
+        {!!deljeno && (
+          <View style={st.podsetnik}>
+            <Ikona naziv="ljudi" velicina={14} boja={B.prigusen} />
+            <Text style={[st.podatak, { flexShrink: 1 }]}>{deljeno}</Text>
+          </View>
+        )}
         {!!podsetnik && (
           <View style={st.podsetnik}>
             <Ikona naziv="zvono" velicina={14} boja={B.prigusen} />
@@ -82,6 +94,7 @@ export default React.memo(KarticaBeleske);
 const st = stilovi(() => ({
   kartica: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
   sadrzaj: { paddingTop: 14, paddingHorizontal: 14, gap: 6 },
+  slika: { width: '100%', height: 130, borderRadius: 10 },
   naslov: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: B.tekst },
   podatak: { fontSize: 13, lineHeight: 18, color: B.prigusen },
   stavka: { flexDirection: 'row', gap: 8 },

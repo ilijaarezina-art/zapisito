@@ -10,10 +10,16 @@ export function vidljiveBeleske(sve: LokalniPodsetnik[], korisnikId: number | nu
   return sve.filter(b => b.vlasnik_id == null || b.vlasnik_id === korisnikId);
 }
 
-/** Bez pretplate se šalju samo izmene beležaka koje su već na serveru. */
+/** Bez pretplate se šalju samo izmene beležaka koje su već na serveru, i lista koja se deli. */
 export function zaSlanje(sve: LokalniPodsetnik[], korisnikId: number, pretplata: boolean): LokalniPodsetnik[] {
-  return sve.filter(b => b.vlasnik_id === korisnikId && !b.is_synced && (pretplata || !!b.server_id));
+  return sve.filter(b => b.vlasnik_id === korisnikId && !b.is_synced && (pretplata || !!b.server_id || !!b.meta?.deljena));
 }
+
+/** Kopija zajedničke liste koja više nema veze sa njom. */
+export const kaoSvoja = (b: LokalniPodsetnik, uuid: string): LokalniPodsetnik => ({
+  ...b, uuid_lokalni: uuid, server_id: undefined, verzija: undefined, osnova: undefined, deljeno: undefined, is_synced: false,
+  meta: { ...b.meta, deljena: false }
+});
 
 export interface OdgovorSync {
   snimljeni_uuid?: { uuid_lokalni: string; server_id: number; verzija?: number }[];
@@ -61,7 +67,11 @@ export function primeniOdgovor(
     const b = mapa.get(s.uuid_lokalni);
     if (tudja(b)) continue;
     if (!b) { upisi({ ...s, vlasnik_id: korisnikId, ...cista }); continue; }
-    if (b.server_id && b.verzija === s.verzija && (s.verzija !== undefined || !b.is_synced)) continue; // ništa novo
+    if (b.server_id && b.verzija === s.verzija && (s.verzija !== undefined || !b.is_synced)) {
+      // Sadržaj je isti, ali se možda neko pridružio listi ili izašao iz nje
+      if (JSON.stringify(b.deljeno || null) !== JSON.stringify(s.deljeno || null)) upisi({ ...b, deljeno: s.deljeno });
+      continue;
+    }
     if (otvorene.has(b.uuid_lokalni)) continue;
     // Beleška vraćena iz kopije ne prepisuje ono što je na serveru
     if (b.is_synced || b.izKopije || isto(slika(b), slika(s))) { upisi({ ...b, ...s, vlasnik_id: korisnikId, ...cista }); continue; }
@@ -76,7 +86,7 @@ export function primeniOdgovor(
     const sada = new Date().toISOString();
     const reseno = isto(r.spojena, slika(s));
     upisi({
-      ...b, ...r.spojena, server_id: s.server_id, verzija: s.verzija, izmenjeno: sada, izKopije: undefined,
+      ...b, ...r.spojena, deljeno: s.deljeno, server_id: s.server_id, verzija: s.verzija, izmenjeno: sada, izKopije: undefined,
       is_synced: reseno, osnova: reseno ? undefined : slika(s)
     });
     spojeno++;
@@ -85,7 +95,8 @@ export function primeniOdgovor(
       upisi({
         ...b, uuid_lokalni: noviUuid(), naslov: `${(b.naslov || '').trim() || 'Beleška'} (druga verzija)`,
         // Podsetnik ostaje samo na jednoj, da ne bi zvonio dvaput
-        meta: { ...b.meta, podsetnik: null, zakacena: false },
+        meta: { ...b.meta, podsetnik: null, zakacena: false, deljena: false },
+        deljeno: undefined,
         server_id: undefined, verzija: undefined, osnova: undefined, is_synced: false, izmenjeno: sada
       });
     }
@@ -95,6 +106,8 @@ export function primeniOdgovor(
     const b = mapa.get(uuid);
     if (!b || tudja(b) || otvorene.has(uuid)) continue;
     if (b.is_synced || b.meta?.obrisana) { obrisi.push(uuid); izmenjene.delete(uuid); }
+    // Tuđa lista više nije dostupna, a ovde je dopunjena: ostaje kao sopstvena beleška, sa svojom oznakom
+    else if (b.deljeno?.uloga === 'clan') { obrisi.push(uuid); izmenjene.delete(uuid); upisi(kaoSvoja(b, noviUuid())); }
     // Menjana je ovde pre nego što je stigla vest o brisanju: ostaje, kao nova
     else if (b.server_id) upisi({ ...b, server_id: undefined, verzija: undefined, osnova: undefined });
   }

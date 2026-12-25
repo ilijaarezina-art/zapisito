@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { izaberiFajl, sacuvajFajl } from '../services/datoteke';
-import { firmaIzKopije, izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
+import { base64Slike, sveSlike, upisiSliku } from '../services/slike';
+import { NAJVECA_KOPIJA } from '../services/slikeLogika';
+import { firmaIzKopije, slikeIzKopije, izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
 import { usePodesavanja } from '../services/podesavanja';
 import { uskladiPodsetnike } from '../services/podsetnici';
 import { uKorpi } from '../services/pregled';
@@ -16,7 +18,7 @@ import { B, potvrdi, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onOdjava, onPromena }: {
   korisnik: KorisnikCache | null;
-  onNazad: () => void; onPrijava: () => void; onAdmin: () => void; onOdjava: () => void;
+  onNazad: () => void; onPrijava: () => void; onAdmin: () => void; onOdjava: (nalogObrisan?: boolean) => void;
   onPromena: (k: KorisnikCache) => void;
 }) {
   const ivice = useSafeAreaInsets();
@@ -52,13 +54,27 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
     const sve = await StorageService.getSviPodsetnici();
     const firma = await StorageService.getFirma();
     if (!sve.length && !firma.naziv) { Alert.alert('Nema beležaka', 'Prvo zapišite nešto.'); return false; }
-    await sacuvajFajl(`ZapisiTo kopija ${dan()}.json`, napraviKopiju(sve, firma), 'json');
+    const slike: Record<string, string> = {};
+    let velicina = 0, izostale = 0;
+    for (const { id } of sve.filter(b => b.deljeno?.uloga !== 'clan').flatMap(b => b.meta?.slike || [])) {
+      const t = slike[id] ? null : await base64Slike(id);
+      if (!t) continue;
+      if (velicina + t.length > NAJVECA_KOPIJA) { izostale++; continue; }
+      slike[id] = t;
+      velicina += t.length;
+    }
+    await sacuvajFajl(`ZapisiTo kopija ${dan()}.json`, napraviKopiju(sve, firma, slike), 'json');
+    if (izostale) Alert.alert('Kopija je napravljena', `Fotografija koje nisu stale u nju: ${izostale}. Beleške su sve tu.`);
   }));
   const vrati = uz(async () => {
     const sadrzaj = await izaberiFajl();
     if (sadrzaj == null) return;
     const kopija = procitajKopiju(sadrzaj);
+    // Prvo slike, da beleška ne bude bez njih ako se vraćanje prekine
+    const ima = new Set(await sveSlike());
+    for (const [id, t] of slikeIzKopije(sadrzaj)) if (!ima.has(id)) await upisiSliku(id, t);
     const novih = await StorageService.vratiIzKopije(kopija);
+    StorageService.ocistiSlike();
     // Kao i beleške: ono što je već upisano na uređaju kopija ne menja
     const firma = firmaIzKopije(sadrzaj);
     const saFirmom = !!firma && !(await StorageService.getFirma()).naziv;
@@ -105,12 +121,12 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
 
   const obrisiNalog = async () => {
     if (!korisnik) return;
-    if (!(await potvrdi('Obrisati nalog?', 'Beleške na serveru i pretplata se trajno brišu. Beleške na ovom uređaju ostaju.', 'Obriši nalog'))) return;
+    if (!(await potvrdi('Obrisati nalog?', 'Beleške i fotografije na serveru i pretplata se trajno brišu, a liste koje delite nestaju i ostalima. Beleške na ovom uređaju ostaju.', 'Obriši nalog'))) return;
     const r = await SyncService.pozovi('delete_account', korisnik.token, {});
     if (!r.ok) return Alert.alert('Nalog nije obrisan', r.poruka);
     await StorageService.odvojOdNaloga(korisnik.id);
     await StorageService.obrisiProbe(korisnik.id);
-    onOdjava();
+    onOdjava(true);
   };
 
   const vazi = pretplataVazi(licenca);
@@ -163,7 +179,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
 
           <View style={st.blok}>
             <Text style={st.podnaslov}>Izvoz i rezervna kopija</Text>
-            <Text style={st.tekst}>Kopija sadrži sve beleške sa bojama, oznakama i podsetnicima, i podatke firme. Sačuvajte je van telefona, na primer na Drive-u ili u mejlu.</Text>
+            <Text style={st.tekst}>Kopija sadrži sve beleške sa bojama, oznakama, podsetnicima i fotografijama, i podatke firme. U njoj nema lista koje drugi dele sa vama. Sačuvajte je van telefona, na primer na Drive-u ili u mejlu.</Text>
             <Dugme tekst="Napravi rezervnu kopiju" vrsta="sporedno" onPress={napravi} />
             <Dugme tekst="Vrati beleške iz kopije" vrsta="sporedno" onPress={vrati} />
             <Dugme tekst="Izvezi sve kao tekst" vrsta="sporedno" onPress={izveziTekst} />
@@ -181,7 +197,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
               </View>
               <View style={st.blok}>
                 {korisnik.role_id === 1 && <Dugme tekst="Administracija" vrsta="sporedno" onPress={onAdmin} />}
-                <Dugme tekst="Odjavi se" vrsta="sporedno" onPress={onOdjava} />
+                <Dugme tekst="Odjavi se" vrsta="sporedno" onPress={() => onOdjava()} />
                 {korisnik.id !== 1 && <Dugme tekst="Obriši nalog" vrsta="opasno" onPress={obrisiNalog} />}
               </View>
             </>

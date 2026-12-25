@@ -43,12 +43,14 @@ function Kartica({ redni, naziv, opis, vrsta, onPress }: { redni: number; naziv:
   );
 }
 
-export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZatvori }: {
+export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onPridruzi, onZatvori }: {
   moji: LokalniPodsetnik[];
   onPrazna: () => void;
   /** `moj` je šablon koji je korisnik sam sačuvao. */
   onIzaberi: (o: Osnova, moj?: boolean) => void;
   onObrisi: (s: LokalniPodsetnik) => void;
+  /** Lista koju deli neko drugi. */
+  onPridruzi: () => void;
   onZatvori: () => void;
 }) {
   const opis = useProbe().opis('sabloni');
@@ -62,6 +64,13 @@ export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZa
       <View style={st.mreza}>
         {vrste.map((v, i) => <Kartica key={v.naziv} redni={i} naziv={v.naziv} opis={v.opis} vrsta={v.vrsta} onPress={izaberi(v.napravi)} />)}
       </View>
+      <Pressable accessibilityRole="button" onPress={izaberi(onPridruzi)} style={({ pressed }) => [st.moj, st.pridruzi, pressed && { opacity: 0.55 }]}>
+        <Ikona naziv="ljudi" velicina={24} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={st.nazivMali}>Pridruži se zajedničkoj listi</Text>
+          <Text style={st.opis}>Ako ste dobili poziv sa kodom</Text>
+        </View>
+      </Pressable>
       {moji.length > 0 && <Text style={st.odeljak}>Moji šabloni</Text>}
       {moji.length > 0 && !!opis && <Text style={[st.opis, { marginBottom: 8 }]}>{opis}</Text>}
       <View style={{ gap: 10 }}>
@@ -91,6 +100,8 @@ const st = stilovi(() => ({
   zaglavlje: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   moj: { flexDirection: 'row', alignItems: 'center', borderRadius: 24, borderWidth: 1, paddingRight: 6 },
   dodir: { flex: 1, minWidth: 0, minHeight: 64, justifyContent: 'center', paddingVertical: 10, paddingLeft: 16 },
+  pridruzi: { gap: 12, minHeight: 60, paddingHorizontal: 16, paddingVertical: 10, borderColor: B.linija, marginTop: 4 },
+  nazivMali: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: B.tekst },
   naziv: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: B.tekst },
   opis: { fontSize: 14, lineHeight: 20, color: B.prigusen },
   odeljak: { fontSize: 14, fontWeight: '600', color: B.prigusen, marginTop: 16, marginBottom: 6 }

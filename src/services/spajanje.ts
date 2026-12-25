@@ -1,3 +1,4 @@
+import type { Slicica } from './slikeLogika';
 import type { LokalniPodsetnik, MetaBeleske, StavkaSpecifikacije } from './storage';
 
 /**
@@ -59,9 +60,10 @@ export function saOznakama(stavke: StavkaSpecifikacije[] | null | undefined): (S
 const metaKljuc = (b: Partial<Slika>, k: keyof MetaBeleske): string => {
   const v: any = k === 'arhivirana' ? b.meta?.arhivirana ?? !!b.je_zavrseno : b.meta?.[k];
   if (!v || (Array.isArray(v) && !v.length)) return '';
+  if (k === 'slike') return v.map((s: Slicica) => s.id).join('|');
   return typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(Object.keys(v).sort().map(x => [x, v[x]])) : JSON.stringify(v);
 };
-const META: (keyof MetaBeleske)[] = ['boja', 'oznake', 'zakacena', 'arhivirana', 'obrisana', 'kucice', 'podsetnik', 'sablon', 'naplaceno', 'predracun', 'kupac'];
+const META: (keyof MetaBeleske)[] = ['boja', 'oznake', 'zakacena', 'arhivirana', 'obrisana', 'kucice', 'podsetnik', 'sablon', 'naplaceno', 'predracun', 'kupac', 'slike', 'deljena'];
 
 function istTekst(a: Slika, b: Slika): boolean {
   const x = saOznakama(a.stavke), y = saOznakama(b.stavke);
@@ -140,6 +142,11 @@ export function spoji(osnova: Slika, moja: Slika, njihova: Slika): { spojena: Sl
   for (const k of META) if (metaKljuc(osnova, k) !== metaKljuc(moja, k)) meta[k] = moja.meta?.[k] ?? (k === 'arhivirana' ? !!moja.je_zavrseno : null);
   const [ox, mx, nx] = [osnova, moja, njihova].map(b => b.meta?.oznake || []);
   meta.oznake = [...new Set([...nx, ...mx])].filter(t => !ox.includes(t) || (mx.includes(t) && nx.includes(t)));
+  // Fotografije: dodate sa obe strane ostaju, a obrisana na jednoj nestaje
+  const [os, ms, ns] = [osnova, moja, njihova].map(b => b.meta?.slike || []);
+  const ima = (l: Slicica[], id: string) => l.some(x => x.id === id);
+  const slike = [...ns, ...ms.filter(x => !ima(ns, x.id))].filter(x => !ima(os, x.id) || (ima(ms, x.id) && ima(ns, x.id)));
+  if (slike.length || njihova.meta?.slike || moja.meta?.slike) meta.slike = slike;
   // Jedan uređaj je belešku bacio u korpu, a na drugom se na njoj i dalje radilo: ostaje van korpe
   const bacila = (b: Slika) => !!b.meta?.obrisana && !osnova.meta?.obrisana;
   if ((bacila(moja) && !bacila(njihova) && !istTekst(osnova, njihova)) || (bacila(njihova) && !bacila(moja) && !istTekst(osnova, moja))) meta.obrisana = null;

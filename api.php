@@ -111,8 +111,15 @@ function obrisiNalogIzBaze($pdo, int $id): void {
     osigurajTabeluProba($pdo);
     osigurajTabeluFirmi($pdo);
     osigurajTabelePrijave($pdo);
+    osigurajDeljenje($pdo);
     $pdo->beginTransaction();
     try {
+        // Njegove liste nestaju i onima sa kojima ih je delio, a u tuđim listama ostaje ono što je upisao
+        $st = $pdo->prepare("SELECT uuid_lokalni FROM deljenja WHERE vlasnik_id = ?");
+        $st->execute([$id]);
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $uuid) prekiniDeljenje($pdo, $uuid);
+        $pdo->prepare("DELETE FROM slike WHERE vlasnik_id = ?")->execute([$id]);
+        $pdo->prepare("DELETE FROM clanovi WHERE korisnik_id = ?")->execute([$id]);
         foreach (['podsetnici', 'obrisane', 'iskoriscene_probe', 'firme'] as $tabela) {
             $pdo->prepare("DELETE FROM $tabela WHERE korisnik_id = ?")->execute([$id]);
         }
@@ -192,11 +199,11 @@ const NAJVISE_PROBA = 100;
 const POCETNA_PRAVILA = [
     'beleska' => -1, 'zapisnik' => -1, 'lista' => -1, 'nabavka' => -1, 'posao' => POCETNO_PROBA, 'zakazano' => POCETNO_PROBA,
     'slanje' => POCETNO_PROBA, 'pdf' => POCETNO_PROBA, 'predracun' => 0, 'podsetnici' => -1, 'sabloni' => -1, 'kopija' => -1, 'server' => 0,
-    'klijenti' => 0, 'zarada' => 0
+    'klijenti' => 0, 'zarada' => 0, 'slike' => POCETNO_PROBA, 'zajednicke' => 0
 ];
 
 /** Uključeno ili nije: probe tu ne postoje. */
-const BEZ_PROBA = ['server', 'klijenti', 'zarada'];
+const BEZ_PROBA = ['server', 'klijenti', 'zarada', 'zajednicke'];
 
 function ispravnoPravilo($vrsta, $broj): bool {
     return is_string($vrsta) && isset(POCETNA_PRAVILA[$vrsta]) && is_int($broj) && $broj >= -1 && $broj <= (in_array($vrsta, BEZ_PROBA, true) ? 0 : NAJVISE_PROBA);
@@ -314,6 +321,101 @@ function cistaFirma(array $x): array {
     $f['pdv'] = ($x['pdv'] ?? true) === true;
     $f['vazi'] = in_array($x['vazi'] ?? 15, [7, 15, 30], true) ? $x['vazi'] ?? 15 : 15;
     return $f;
+}
+
+// ========================================================
+// FOTOGRAFIJE I ZAJEDNIČKE LISTE
+// Oznake beležaka se između tabela porede samo kroz upite sa parametrima, jer starija
+// tabela podsetnici može da ima drugačiji način poređenja slova (collation).
+// ========================================================
+const NAJVISE_SLIKA = 500;
+const NAJVECA_SLIKA = 1500000;
+const NAJVISE_CLANOVA = 10;
+const KOD_VAZI_DANA = 7;
+/** Ovo svako bira za sebe, i ne vidi se kod ostalih koji dele istu listu. */
+const LICNA_META = ['boja' => 1, 'oznake' => 1, 'zakacena' => 1, 'arhivirana' => 1, 'obrisana' => 1, 'podsetnik' => 1, 'sablon' => 1];
+
+function osigurajDeljenje($pdo) {
+    static $osigurano = false;
+    if ($osigurano) return;
+    $osigurano = true;
+    $pdo->exec("CREATE TABLE IF NOT EXISTS slike (
+        uuid_lokalni VARCHAR(64) NOT NULL,
+        id VARCHAR(40) NOT NULL,
+        vlasnik_id INT UNSIGNED NOT NULL,
+        podaci MEDIUMBLOB NOT NULL,
+        vreme DATETIME NOT NULL,
+        PRIMARY KEY (uuid_lokalni, id)
+    )");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS deljenja (
+        uuid_lokalni VARCHAR(64) NOT NULL PRIMARY KEY,
+        vlasnik_id INT UNSIGNED NOT NULL,
+        kod CHAR(8) NOT NULL,
+        kod_istice DATETIME NOT NULL
+    )");
+    // Ko je izašao ili je uklonjen ostaje upisan kao neaktivan, da njegov uređaj sazna da listu skloni
+    $pdo->exec("CREATE TABLE IF NOT EXISTS clanovi (
+        uuid_lokalni VARCHAR(64) NOT NULL,
+        korisnik_id INT UNSIGNED NOT NULL,
+        aktivan TINYINT(1) NOT NULL DEFAULT 1,
+        meta TEXT NULL,
+        vreme DATETIME NOT NULL,
+        PRIMARY KEY (uuid_lokalni, korisnik_id)
+    )");
+}
+
+function jeClan($pdo, string $uuid, int $korisnikId): bool {
+    $st = $pdo->prepare("SELECT 1 FROM clanovi WHERE uuid_lokalni = ? AND korisnik_id = ? AND aktivan = 1");
+    $st->execute([$uuid, $korisnikId]);
+    return (bool)$st->fetchColumn();
+}
+
+/** Beleška kojoj korisnik ima pristup, kao vlasnik ili kao član zajedničke liste. Za sve ostale ne postoji. */
+function dostupnaBeleska($pdo, $uuid, int $korisnikId): ?array {
+    if (!is_string($uuid) || $uuid === '') return null;
+    $st = $pdo->prepare("SELECT uuid_lokalni, korisnik_id, verzija, naslov, meta FROM podsetnici WHERE uuid_lokalni = ?");
+    $st->execute([$uuid]);
+    $b = $st->fetch();
+    if (!$b) return null;
+    $b['vlasnik'] = (int)$b['korisnik_id'] === $korisnikId;
+    if (!$b['vlasnik'] && !jeClan($pdo, $uuid, $korisnikId)) return null;
+    $b['meta'] = json_decode($b['meta'] ?? '', true) ?: [];
+    return $b;
+}
+
+function prekiniDeljenje($pdo, string $uuid): void {
+    $pdo->prepare("UPDATE clanovi SET aktivan = 0, meta = NULL WHERE uuid_lokalni = ?")->execute([$uuid]);
+    $pdo->prepare("DELETE FROM deljenja WHERE uuid_lokalni = ?")->execute([$uuid]);
+}
+
+/** Oznake fotografija upisane u belešku. */
+function slikeBeleske(?array $meta): array {
+    $l = is_array($meta['slike'] ?? null) ? $meta['slike'] : [];
+    return array_values(array_filter(array_map(fn($s) => is_array($s) ? ($s['id'] ?? null) : null, $l), 'is_string'));
+}
+
+/** Fotografije kojih više nema u belešci ne ostaju na serveru. */
+function ukloniVisakSlika($pdo, string $uuid, array $ostaju): void {
+    $st = $pdo->prepare("SELECT id FROM slike WHERE uuid_lokalni = ?");
+    $st->execute([$uuid]);
+    $brisi = $pdo->prepare("DELETE FROM slike WHERE uuid_lokalni = ? AND id = ?");
+    foreach (array_diff($st->fetchAll(PDO::FETCH_COLUMN), $ostaju) as $id) $brisi->execute([$uuid, $id]);
+}
+
+/** Ime koje vide drugi na zajedničkoj listi. */
+function imenaKorisnika($pdo, array $ids): array {
+    if (!$ids) return [];
+    $st = $pdo->prepare("SELECT id, ime, korisnicko_ime FROM korisnici WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")");
+    $st->execute(array_values($ids));
+    $imena = [];
+    foreach ($st->fetchAll() as $k) $imena[(int)$k['id']] = trim($k['ime'] ?? '') ?: $k['korisnicko_ime'];
+    return $imena;
+}
+
+function clanoviListe($pdo, string $uuid): array {
+    $st = $pdo->prepare("SELECT korisnik_id FROM clanovi WHERE uuid_lokalni = ? AND aktivan = 1 ORDER BY vreme");
+    $st->execute([$uuid]);
+    return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
 }
 
 /** Greške koje aplikacije same prijavljuju. Ista greška je jedan red sa brojem ponavljanja. */
@@ -726,7 +828,9 @@ switch ($action) {
         $pretplataAktivna = ($user['token_active'] == 1 && $istek && $istek > $sada);
         $iskorisceno = (int)$user['besplatni_unosi_iskorisceno'];
         // Super admin može čuvanje na serveru da uključi i bez pretplate
-        $cuvaNove = $pretplataAktivna || podesavanjaAplikacije($pdo)['probe']['server'] === -1;
+        $pravila = podesavanjaAplikacije($pdo)['probe'];
+        $cuvaNove = $pretplataAktivna || $pravila['server'] === -1;
+        osigurajDeljenje($pdo);
 
         $snimljeni = [];
 
@@ -735,11 +839,12 @@ switch ($action) {
             if (!$uuid) continue;
             try {
 
-            $chk = $pdo->prepare("SELECT id, korisnik_id, verzija, nova_app FROM podsetnici WHERE uuid_lokalni = ?");
+            $chk = $pdo->prepare("SELECT id, korisnik_id, verzija, nova_app, meta, je_zavrseno FROM podsetnici WHERE uuid_lokalni = ?");
             $chk->execute([$uuid]);
             $postoji = $chk->fetch();
-            if ($postoji && (int)$postoji['korisnik_id'] !== $userId) {
-                continue; // Tuđa beleška se nikad ne menja
+            $clan = $postoji && (int)$postoji['korisnik_id'] !== $userId;
+            if ($clan && ($user['stari_token'] || !$pratiVerzije || !jeClan($pdo, $uuid, $userId))) {
+                continue; // Tuđa beleška se menja samo ako je zajednička lista
             }
             if ($postoji && !$pratiVerzije && $postoji['nova_app']) {
                 // Stara aplikacija šalje sve iznova i pregazila bi noviju izmenu
@@ -777,6 +882,16 @@ switch ($action) {
             $kreiranoNaUredjaju = !empty($unos['kreirano_na_uredjaju']) ? date('Y-m-d H:i:s', strtotime($unos['kreirano_na_uredjaju'])) : date('Y-m-d H:i:s');
             $jeZavrseno = !empty($unos['je_zavrseno']) ? 1 : 0;
             $jeKapara = !empty($unos['je_kapara']) ? 1 : 0;
+            $novaMeta = isset($unos['meta']) && is_array($unos['meta']) ? $unos['meta'] : null;
+            $licnaMeta = null;
+            if ($clan) {
+                // Boja, oznake, arhiva, korpa i podsetnik člana ostaju samo njegovi
+                $dosad = json_decode($postoji['meta'] ?? '', true) ?: [];
+                $licnaMeta = json_encode((object)array_intersect_key($novaMeta ?? [], LICNA_META), JSON_UNESCAPED_UNICODE);
+                $novaMeta = array_intersect_key($dosad, LICNA_META) + array_diff_key($novaMeta ?? $dosad, LICNA_META);
+                $metaJson = json_encode((object)$novaMeta, JSON_UNESCAPED_UNICODE);
+                $jeZavrseno = (int)$postoji['je_zavrseno'];
+            }
 
             if ($postoji) {
                 // Ažuriraj postojeći zapis najsvežijim podacima sa uređaja
@@ -831,13 +946,16 @@ switch ($action) {
                     (int)$postoji['verzija']
                 ]);
                 if (!$upd->rowCount()) continue; // drugi uređaj je bio brži za trenutak
+                if ($clan) $pdo->prepare("UPDATE clanovi SET meta = ? WHERE uuid_lokalni = ? AND korisnik_id = ?")->execute([$licnaMeta, $uuid, $userId]);
+                if ($novaMeta !== null && slikeBeleske(json_decode($postoji['meta'] ?? '', true))) ukloniVisakSlika($pdo, $uuid, slikeBeleske($novaMeta));
                 $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$postoji['id'], "verzija" => $novaVerzija];
                 continue;
             }
 
             // Nova aplikacija: beleške su neograničene na telefonu, a slanje novih na server je
             // deo pretplate. Stara aplikacija sa Play-a zadržava dosadašnjih 10 besplatnih unosa.
-            if (!$cuvaNove && ($novaAplikacija || $iskorisceno >= 10)) {
+            $zaDeljenje = !empty($unos['meta']['deljena']) && $pravila['zajednicke'] === -1;
+            if (!$cuvaNove && !$zaDeljenje && ($novaAplikacija || $iskorisceno >= 10)) {
                 continue;
             }
 
@@ -874,7 +992,7 @@ switch ($action) {
 
             $snimljeni[] = ["uuid_lokalni" => $uuid, "server_id" => (int)$pdo->lastInsertId(), "verzija" => $novaVerzija];
             if ($novaVerzija > 1) $pdo->prepare("DELETE FROM obrisane WHERE uuid_lokalni = ?")->execute([$uuid]);
-            if (!$cuvaNove) {
+            if (!$cuvaNove && !$zaDeljenje) {
                 $iskorisceno++;
             }
 
@@ -905,13 +1023,41 @@ switch ($action) {
             break;
         }
 
-        // Dvosmerna sinhronizacija: vrati sve podsetnike ovog korisnika sa servera
-        $stmtSvi = $pdo->prepare("SELECT *, UNIX_TIMESTAMP(sinhronizovano_u) AS izmenjeno_unix FROM podsetnici WHERE korisnik_id = ? ORDER BY kreirano_na_uredjaju DESC");
-        $stmtSvi->execute([$userId]);
+        // Dvosmerna sinhronizacija: vrati sve podsetnike ovog korisnika, i liste koje drugi dele sa njim
+        $stClan = $pdo->prepare("SELECT uuid_lokalni, aktivan, meta FROM clanovi WHERE korisnik_id = ?");
+        $stClan->execute([$userId]);
+        $clanstva = [];
+        $napustene = [];
+        foreach ($stClan->fetchAll() as $c) {
+            if ($c['aktivan']) $clanstva[$c['uuid_lokalni']] = json_decode($c['meta'] ?? '', true) ?: [];
+            else $napustene[] = $c['uuid_lokalni'];
+        }
+        $stDeli = $pdo->prepare("SELECT uuid_lokalni FROM deljenja WHERE vlasnik_id = ?");
+        $stDeli->execute([$userId]);
+        $deljene = [];
+        foreach (array_merge($stDeli->fetchAll(PDO::FETCH_COLUMN), array_keys($clanstva)) as $u) $deljene[$u] = clanoviListe($pdo, $u);
+
+        $uClanstvu = $clanstva ? ' OR uuid_lokalni IN (' . implode(',', array_fill(0, count($clanstva), '?')) . ')' : '';
+        $stmtSvi = $pdo->prepare("SELECT *, UNIX_TIMESTAMP(sinhronizovano_u) AS izmenjeno_unix FROM podsetnici WHERE korisnik_id = ?$uClanstvu ORDER BY kreirano_na_uredjaju DESC");
+        $stmtSvi->execute(array_merge([$userId], array_map('strval', array_keys($clanstva))));
         $sviRedovi = $stmtSvi->fetchAll(PDO::FETCH_ASSOC);
+
+        $vlasnici = imenaKorisnika($pdo, array_unique(array_map(fn($r) => (int)$r['korisnik_id'], array_filter($sviRedovi, fn($r) => (int)$r['korisnik_id'] !== $userId))));
 
         $formatiraniPodsetnici = [];
         foreach ($sviRedovi as $red) {
+            $tudja = (int)$red['korisnik_id'] !== $userId;
+            $meta = !empty($red['meta']) ? json_decode($red['meta']) : null;
+            if ($tudja) {
+                $licna = $clanstva[$red['uuid_lokalni']] ?? [];
+                $meta = (object)($licna + array_diff_key((array)$meta, LICNA_META));
+                $red['je_zavrseno'] = !empty($licna['arhivirana']);
+            }
+            $deljeno = isset($deljene[$red['uuid_lokalni']]) ? [
+                "uloga" => $tudja ? 'clan' : 'vlasnik',
+                "vlasnik" => $tudja ? ($vlasnici[(int)$red['korisnik_id']] ?? '') : null,
+                "clanova" => count($deljene[$red['uuid_lokalni']])
+            ] : null;
             $stavkeDecoded = [];
             if (!empty($red['stavke'])) {
                 $parsed = json_decode($red['stavke'], true);
@@ -973,7 +1119,8 @@ switch ($action) {
                 "opis_zadatka" => $red['opis_zadatka'] ?? '',
                 "napomene" => $red['napomene'] ?? '',
                 "stavke" => $stavkeDecoded,
-                "meta" => !empty($red['meta']) ? json_decode($red['meta']) : null,
+                "meta" => $meta,
+                "deljeno" => $deljeno,
                 "je_zavrseno" => !empty($red['je_zavrseno']),
                 "izmenjeno" => !empty($red['izmenjeno_unix']) ? gmdate('Y-m-d\TH:i:s\Z', (int)$red['izmenjeno_unix']) : null,
                 "kreirano_na_uredjaju" => $red['kreirano_na_uredjaju'] ? date('c', strtotime($red['kreirano_na_uredjaju'])) : date('c'),
@@ -992,9 +1139,162 @@ switch ($action) {
             "status" => "success",
             "snimljeni_uuid" => $snimljeni,
             "server_podsetnici" => $formatiraniPodsetnici,
-            "obrisane" => $stObrisane->fetchAll(PDO::FETCH_COLUMN),
+            "obrisane" => array_merge($stObrisane->fetchAll(PDO::FETCH_COLUMN), $napustene),
             "licenca" => $licencaOdgovor
         ]);
+        break;
+
+    // ----------------------------------------------------
+    // ZAJEDNIČKE LISTE: vlasnik poziva kodom, a pridruženi menja istu listu
+    // ----------------------------------------------------
+    case 'lista':
+        $user = zahtevajPrijavu($pdo);
+        $userId = (int)$user['id'];
+        osigurajKolonePodsetnici($pdo);
+        osigurajDeljenje($pdo);
+        $radnja = $input['radnja'] ?? '';
+        $sada = date('Y-m-d H:i:s');
+
+        if ($radnja === 'pridruzi') {
+            // Kod se ne sme pogađati: posle deset pogrešnih se čeka
+            osigurajTabelePrijave($pdo);
+            $kljuc = hash('sha256', 'lista|' . $userId);
+            $pdo->prepare("DELETE FROM neuspesne_prijave WHERE vreme < ?")->execute([date('Y-m-d H:i:s', time() - PERIOD_PRIJAVA_MINUTA * 60)]);
+            $br = $pdo->prepare("SELECT COUNT(*) FROM neuspesne_prijave WHERE kljuc = ?");
+            $br->execute([$kljuc]);
+            if ((int)$br->fetchColumn() >= MAX_NEUSPESNIH_PRIJAVA) odgovoriGreskom(429, 'Previše pogrešnih kodova. Pokušajte ponovo za 15 minuta.');
+            $kod = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', is_string($input['kod'] ?? null) ? $input['kod'] : ''));
+            $st = $pdo->prepare("SELECT uuid_lokalni, vlasnik_id FROM deljenja WHERE kod = ? AND kod_istice > ?");
+            $st->execute([$kod, $sada]);
+            $d = $st->fetch();
+            $st = $pdo->prepare("SELECT naslov, meta FROM podsetnici WHERE uuid_lokalni = ?");
+            $st->execute([$d ? $d['uuid_lokalni'] : '']);
+            $b = $st->fetch();
+            if (!$d || !$b || !empty(json_decode($b['meta'] ?? '', true)['obrisana'])) {
+                $pdo->prepare("INSERT INTO neuspesne_prijave (kljuc, vreme) VALUES (?, ?)")->execute([$kljuc, $sada]);
+                odgovoriGreskom(404, 'Kod nije tačan ili je istekao. Zatražite novi od osobe koja deli listu.');
+            }
+            $uuid = $d['uuid_lokalni'];
+            if ((int)$d['vlasnik_id'] === $userId) odgovoriGreskom(400, 'Ovo je vaša lista. Kod pošaljite osobi sa kojom je delite.');
+            if (!jeClan($pdo, $uuid, $userId)) {
+                if (count(clanoviListe($pdo, $uuid)) >= NAJVISE_CLANOVA) odgovoriGreskom(409, 'Na ovoj listi je već najviše dozvoljenih osoba.');
+                $pdo->prepare("DELETE FROM clanovi WHERE uuid_lokalni = ? AND korisnik_id = ?")->execute([$uuid, $userId]);
+                $pdo->prepare("INSERT INTO clanovi (uuid_lokalni, korisnik_id, aktivan, vreme) VALUES (?, ?, 1, ?)")->execute([$uuid, $userId, $sada]);
+            }
+            echo json_encode(["status" => "success", "uuid_lokalni" => $uuid, "naslov" => $b['naslov'] ?? ''], JSON_UNESCAPED_UNICODE);
+            break;
+        }
+
+        $b = dostupnaBeleska($pdo, $input['uuid_lokalni'] ?? '', $userId);
+        if ($radnja === 'stanje') {
+            // Otvorena lista ovo pita na svakih nekoliko sekundi, pa je odgovor kratak
+            echo json_encode(["status" => "success", "verzija" => $b ? (int)$b['verzija'] : 0]);
+            break;
+        }
+        if (!$b) odgovoriGreskom(404, 'Lista više nije dostupna.');
+        $uuid = $b['uuid_lokalni'];
+
+        if ($radnja === 'napusti' && !$b['vlasnik']) {
+            $pdo->prepare("UPDATE clanovi SET aktivan = 0, meta = NULL WHERE uuid_lokalni = ? AND korisnik_id = ?")->execute([$uuid, $userId]);
+            echo json_encode(["status" => "success"]);
+            break;
+        }
+        if ($radnja !== 'info') {
+            if (!$b['vlasnik']) odgovoriGreskom(403, 'Ovo može samo osoba koja deli listu.');
+            if ($radnja === 'prekini') {
+                prekiniDeljenje($pdo, $uuid);
+            } elseif ($radnja === 'ukloni') {
+                $pdo->prepare("UPDATE clanovi SET aktivan = 0, meta = NULL WHERE uuid_lokalni = ? AND korisnik_id = ?")->execute([$uuid, (int)($input['korisnik_id'] ?? 0)]);
+                // Stari kod prestaje da važi, da se uklonjeni ne bi vratio njime
+                $pdo->prepare("UPDATE deljenja SET kod_istice = ? WHERE uuid_lokalni = ?")->execute([$sada, $uuid]);
+            } elseif ($radnja === 'podeli') {
+                $st = $pdo->prepare("SELECT kod_istice FROM deljenja WHERE uuid_lokalni = ?");
+                $st->execute([$uuid]);
+                $istice = $st->fetchColumn();
+                $vaziPretplata = $user['token_active'] == 1 && $user['token_expires_at'] && $user['token_expires_at'] > $sada;
+                if (!$vaziPretplata && podesavanjaAplikacije($pdo)['probe']['zajednicke'] !== -1) odgovoriGreskom(403, 'Zajedničke liste su deo pretplate.');
+                if ($istice === false || $istice <= $sada || !empty($input['novi_kod'])) {
+                    // Bez znakova koji se mešaju kad se kod diktira: 0 i O, 1, I i L
+                    $znakovi = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+                    $kod = '';
+                    for ($i = 0; $i < 8; $i++) $kod .= $znakovi[random_int(0, strlen($znakovi) - 1)];
+                    $pdo->prepare("REPLACE INTO deljenja (uuid_lokalni, vlasnik_id, kod, kod_istice) VALUES (?, ?, ?, ?)")
+                        ->execute([$uuid, $userId, $kod, date('Y-m-d H:i:s', time() + KOD_VAZI_DANA * 86400)]);
+                }
+            } else {
+                odgovoriGreskom(400, 'Nepoznata radnja.');
+            }
+        }
+
+        $st = $pdo->prepare("SELECT kod, kod_istice FROM deljenja WHERE uuid_lokalni = ?");
+        $st->execute([$uuid]);
+        $d = $st->fetch() ?: null;
+        $clanovi = clanoviListe($pdo, $uuid);
+        $imena = imenaKorisnika($pdo, array_merge($clanovi, [(int)$b['korisnik_id']]));
+        echo json_encode([
+            "status" => "success",
+            "deli_se" => (bool)$d,
+            "uloga" => $b['vlasnik'] ? 'vlasnik' : 'clan',
+            "vlasnik" => $imena[(int)$b['korisnik_id']] ?? '',
+            // Kod vidi samo vlasnik, da poziva samo on
+            "kod" => $b['vlasnik'] && $d && $d['kod_istice'] > $sada ? $d['kod'] : null,
+            "kod_istice" => $b['vlasnik'] && $d ? date('c', strtotime($d['kod_istice'])) : null,
+            "clanovi" => array_map(fn($id) => ["id" => $id, "ime" => $imena[$id] ?? '', "ja" => $id === $userId], $clanovi)
+        ], JSON_UNESCAPED_UNICODE);
+        break;
+
+    // ----------------------------------------------------
+    // FOTOGRAFIJE: stižu smanjene i bez podataka o mestu, a vidi ih samo ko vidi i belešku
+    // ----------------------------------------------------
+    case 'slike_stanje':
+        $userId = (int)zahtevajPrijavu($pdo)['id'];
+        osigurajDeljenje($pdo);
+        $ima = [];
+        $poBelesci = [];
+        foreach (array_slice(is_array($input['slike'] ?? null) ? $input['slike'] : [], 0, 200) as $s) {
+            if (is_string($s['u'] ?? null) && is_string($s['id'] ?? null)) $poBelesci[$s['u']][] = $s['id'];
+        }
+        foreach ($poBelesci as $uuid => $ids) {
+            if (!dostupnaBeleska($pdo, (string)$uuid, $userId)) continue;
+            $st = $pdo->prepare("SELECT id FROM slike WHERE uuid_lokalni = ?");
+            $st->execute([$uuid]);
+            foreach (array_intersect($st->fetchAll(PDO::FETCH_COLUMN), $ids) as $id) $ima[] = ["u" => (string)$uuid, "id" => $id];
+        }
+        echo json_encode(["status" => "success", "ima" => $ima]);
+        break;
+
+    case 'slika_posalji':
+        $userId = (int)zahtevajPrijavu($pdo)['id'];
+        osigurajDeljenje($pdo);
+        $b = dostupnaBeleska($pdo, $input['uuid_lokalni'] ?? '', $userId);
+        $id = $input['id'] ?? null;
+        if (!$b || !is_string($id) || !preg_match('/^[\w-]{8,40}$/D', $id) || !in_array($id, slikeBeleske($b['meta']), true)) odgovoriGreskom(404, 'Beleška sa ovom fotografijom ne postoji.');
+        $podaci = is_string($input['podaci'] ?? null) ? base64_decode($input['podaci'], true) : false;
+        if ($podaci === false || strncmp($podaci, "\xFF\xD8\xFF", 3) !== 0) odgovoriGreskom(400, 'Fotografija nije ispravna.');
+        if (strlen($podaci) > NAJVECA_SLIKA) odgovoriGreskom(413, 'Fotografija je prevelika.');
+        $vlasnikId = (int)$b['korisnik_id'];
+        $st = $pdo->prepare("SELECT COUNT(*) FROM slike WHERE vlasnik_id = ?");
+        $st->execute([$vlasnikId]);
+        if ((int)$st->fetchColumn() >= NAJVISE_SLIKA) odgovoriGreskom(409, 'Na serveru je već ' . NAJVISE_SLIKA . ' fotografija. Nove ostaju samo na ovom uređaju.');
+        try {
+            $ins = $pdo->prepare("INSERT INTO slike (uuid_lokalni, id, vlasnik_id, podaci, vreme) VALUES (?, ?, ?, ?, ?)");
+            foreach ([$b['uuid_lokalni'], $id, $vlasnikId, $podaci, date('Y-m-d H:i:s')] as $i => $v) $ins->bindValue($i + 1, $v, $i === 3 ? PDO::PARAM_LOB : PDO::PARAM_STR);
+            $ins->execute();
+        } catch (\PDOException $e) {
+            if ((string)$e->getCode() !== '23000') throw $e; // već je stigla sa drugog uređaja
+        }
+        echo json_encode(["status" => "success"]);
+        break;
+
+    case 'slika':
+        $userId = (int)zahtevajPrijavu($pdo)['id'];
+        osigurajDeljenje($pdo);
+        $b = dostupnaBeleska($pdo, $input['uuid_lokalni'] ?? '', $userId);
+        $st = $pdo->prepare("SELECT podaci FROM slike WHERE uuid_lokalni = ? AND id = ?");
+        $st->execute([$b ? $b['uuid_lokalni'] : '', is_string($input['id'] ?? null) ? $input['id'] : '']);
+        $podaci = $st->fetchColumn();
+        if ($podaci === false) odgovoriGreskom(404, 'Fotografija ne postoji.');
+        echo json_encode(["status" => "success", "podaci" => base64_encode($podaci)]);
         break;
 
     // ----------------------------------------------------
@@ -1205,6 +1505,7 @@ switch ($action) {
         $userId = (int)zahtevajPrijavu($pdo, true)['id'];
 
         osigurajKolonePodsetnici($pdo);
+        osigurajDeljenje($pdo);
 
         $st = $pdo->prepare("SELECT verzija, meta FROM podsetnici WHERE uuid_lokalni = ? AND korisnik_id = ?");
         $st->execute([$uuid, $userId]);
@@ -1220,7 +1521,12 @@ switch ($action) {
                 ->execute([$uuid, $userId, $red['verzija'], date('Y-m-d H:i:s')]);
             $pdo->prepare("DELETE FROM podsetnici WHERE uuid_lokalni = ? AND korisnik_id = ?")
                 ->execute([$uuid, $userId]);
+            $pdo->prepare("DELETE FROM slike WHERE uuid_lokalni = ?")->execute([$uuid]);
+            prekiniDeljenje($pdo, $uuid);
             $pdo->commit();
+        } else {
+            // Član ne briše tuđu listu, nego izlazi iz nje
+            $pdo->prepare("UPDATE clanovi SET aktivan = 0, meta = NULL WHERE uuid_lokalni = ? AND korisnik_id = ?")->execute([$uuid, $userId]);
         }
 
         echo json_encode([

@@ -13,6 +13,7 @@ import { tipBeleske } from '../services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
 import { DugmeSaNazivom } from '../ui/Dugmad';
+import Fotografije from '../ui/Fotografije';
 import { DugmeGovora, useGovor } from '../ui/Govor';
 import { PanelAkcija } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
@@ -163,6 +164,11 @@ export default function ObrazacScreen({ uuid, nov = false, korisnik, onNazad, on
       </View>
       {!beleska || !okolo ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
         <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 }]} keyboardShouldPersistTaps="handled">
+          <Fotografije
+            slike={beleska.meta?.slike || []} uuid={uuid} oznaka={async () => { StorageService.zadrzi(uuid); await upisi(); return uuid; }}
+            onDodaj={async nove => { await StorageService.dodajSlike(uuid, nove); setBeleska(b => b && { ...b, meta: { ...b.meta, slike: [...(b.meta?.slike || []), ...nove] } }); }}
+            onUkloni={async id => { await StorageService.ukloniSliku(uuid, id); setBeleska(b => b && { ...b, meta: { ...b.meta, slike: (b.meta?.slike || []).filter(s => s.id !== id) } }); }}
+          />
           {termin
             ? <TerminObrazac {...okolo} nov={nov || prazna(beleska)} onFirma={naFirmu} primac={primac} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={otvoriPodsetnik} />
             : <PosaoObrazac {...okolo} nov={nov || prazna(beleska)} onFirma={naFirmu} primac={primac} beleska={beleska} korisnik={korisnik} onIzmena={onIzmena} onPodsetnik={otvoriPodsetnik} />}

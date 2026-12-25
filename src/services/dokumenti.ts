@@ -1,5 +1,6 @@
 import { kategorija, POLJA_ZAPISNIKA, poljeZapisnika } from './sabloni.ts';
 import { cistaFirma, ispravanLogo, pozivNaBroj, vaziDo, VAZENJE } from './firma.ts';
+import { cisteSlicice, ispravnaOznaka, NAJVECA_SLIKA } from './slikeLogika.ts';
 import type { Firma } from './firma.ts';
 import type { LokalniPodsetnik, StavkaSpecifikacije } from './storage';
 
@@ -175,14 +176,15 @@ function teloTermina(b: LokalniPodsetnik): string {
 }
 
 /** Beleška, zapisnik, lista, nabavka i termin. Posao se šalje kao predračun. */
-export function htmlBeleske(b: LokalniPodsetnik): string {
+export function htmlBeleske(b: LokalniPodsetnik, slike: string[] = []): string {
   const vrsta = kategorija(b);
   const telo = vrsta === 'zapisnik' ? teloZapisnika(b)
     : (vrsta === 'lista' || vrsta === 'nabavka') && pune(b).length ? teloListe(b)
     : vrsta === 'zakazano' ? teloTermina(b)
     : zaglavlje('Beleška', b.naslov || '', dugDatum(b.kreirano_na_uredjaju)) +
       pasusi(pune(b).length ? pune(b).flatMap(s => uRedove(s.opis)) : uRedove(b.opis_zadatka || b.sirovi_tekst));
-  return stranica(b.naslov || 'Beleška', telo);
+  // Fotografija se ne seče između dve strane
+  return stranica(b.naslov || 'Beleška', telo + slike.map(s => `<div style="text-align:center;margin-top:18px;page-break-inside:avoid"><img src="data:image/jpeg;base64,${s}" alt="" style="max-width:100%;max-height:230mm"></div>`).join(''));
 }
 
 const novac = (n: number) => (Number(n) || 0).toLocaleString('sr-RS', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -226,10 +228,17 @@ export function htmlPredracuna(b: LokalniPodsetnik, f: Firma, izdaje: string): s
 
 // ---------------- Rezervna kopija ----------------
 
-export function napraviKopiju(beleske: LokalniPodsetnik[], firma?: Firma): string {
+export function napraviKopiju(beleske: LokalniPodsetnik[], firma?: Firma, slike: Record<string, string> = {}): string {
   // Podaci o nalogu i serveru ne idu u fajl
-  const ciste = beleske.map(({ server_id, vlasnik_id, is_synced, verzija, osnova, izKopije, ...b }) => b);
-  return JSON.stringify({ aplikacija: 'zapisito', verzija: 1, napravljeno: new Date().toISOString(), ...(firma?.naziv ? { firma } : {}), beleske: ciste }, null, 1);
+  const ciste = beleske.filter(b => b.deljeno?.uloga !== 'clan') // tuđa lista se vraća samo novim pozivom
+    .map(({ server_id, vlasnik_id, is_synced, verzija, osnova, izKopije, deljeno, ...b }) => b);
+  return JSON.stringify({ aplikacija: 'zapisito', verzija: 1, napravljeno: new Date().toISOString(), ...(firma?.naziv ? { firma } : {}), beleske: ciste, ...(Object.keys(slike).length ? { slike } : {}) }, null, 1);
+}
+
+/** Fotografije iz kopije, samo ispravan JPG. */
+export function slikeIzKopije(sadrzaj: string): [string, string][] {
+  const s = JSON.parse(sadrzaj.replace(/^\uFEFF/, '')).slike;
+  return !s || typeof s !== 'object' ? [] : (Object.entries(s) as [string, any][]).filter(([id, t]) => ispravnaOznaka(id) && typeof t === 'string' && t.length <= NAJVECA_SLIKA * 1.4 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(t));
 }
 
 /** Podaci firme iz kopije koju je `procitajKopiju` već prihvatio. */
@@ -276,6 +285,7 @@ export function procitajKopiju(sadrzaj: string): LokalniPodsetnik[] {
           ...(vreme(m.naplaceno) ? { naplaceno: m.naplaceno } : {}),
           ...(m.predracun && typeof m.predracun === 'object' ? { predracun: { broj: tekst(m.predracun.broj), datum: vreme(m.predracun.datum) || '', vazi: VAZENJE.includes(m.predracun.vazi) ? m.predracun.vazi : 15, placanje: tekst(m.predracun.placanje) } } : {}),
           ...(m.kupac && typeof m.kupac === 'object' ? { kupac: { pib: tekst(m.kupac.pib), mb: tekst(m.kupac.mb) } } : {}),
+          ...(cisteSlicice(m.slike).length ? { slike: cisteSlicice(m.slike) } : {}),
           zakacena: !!m.zakacena, kucice: !!m.kucice, obrisana: vreme(m.obrisana), sablon: !!m.sablon,
           podsetnik: p && {
             ...(vreme(p.kada) ? { kada: p.kada } : {}),
