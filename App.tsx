@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Keyboard, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, BackHandler, Keyboard, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Obavestenja } from './src/services/obavestenja';
 import { posaljiGreske, postaviEkran } from './src/services/greske';
@@ -116,6 +116,17 @@ function Aplikacija() {
     setKorisnik(null);
     naPocetnu();
   };
+
+  // Beleške ostaju na uređaju, bez vlasnika, pa ih odjava ne sakriva i ne briše
+  useEffect(() => SyncService.pratiBrisanjeNaloga(async token => {
+    const k = await StorageService.getKorisnik();
+    if (!k || k.token !== token) return;
+    await StorageService.odvojOdNaloga(k.id);
+    await StorageService.obrisiProbe(k.id);
+    await StorageService.odjavi();
+    setKorisnik(null);
+    Alert.alert('Nalog je obrisan', 'Beleške na ovom uređaju su ostale. Možete da nastavite bez naloga ili da napravite novi.');
+  }), []);
 
   const naBelesku = useCallback(
     (uuid: string, tip: TipBeleske) => idiNa({ ime: tip === 'posao' || tip === 'zakazano' ? 'obrazac' : 'beleska', uuid }),

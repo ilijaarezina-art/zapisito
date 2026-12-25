@@ -3,6 +3,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
   FlatList,
   TouchableOpacity,
@@ -57,6 +58,9 @@ export default function AdminScreen({ onNazad, onPravila, onGreske }: { onNazad:
   const [izabraniDatum, setIzabraniDatum] = useState<Date>(new Date());
   const [saljeZahtev, setSaljeZahtev] = useState(false);
   const [privremena, setPrivremena] = useState<{ ime: string; lozinka: string } | null>(null);
+  const [zaBrisanje, setZaBrisanje] = useState<KorisnikAdminData | null>(null);
+  const [potvrdaImena, setPotvrdaImena] = useState('');
+  const [brise, setBrise] = useState(false);
   const [kopirano, setKopirano] = useState(false);
   const pravila = usePodesavanja().probe;
   const [objasnjenje, setObjasnjenje] = useState(false);
@@ -238,6 +242,17 @@ export default function AdminScreen({ onNazad, onPravila, onGreske }: { onNazad:
     if (r.ok && r.podaci?.privremena_lozinka) { setKopirano(false); setPrivremena({ ime: k.korisnicko_ime, lozinka: r.podaci.privremena_lozinka }); }
     else Alert.alert('Lozinka nije napravljena', r.poruka || 'Pokušajte ponovo.');
   };
+  const imePotvrdjeno = !!zaBrisanje && potvrdaImena.trim().toLowerCase() === zaBrisanje.korisnicko_ime.toLowerCase();
+  const obrisiNalog = async () => {
+    if (!zaBrisanje || !imePotvrdjeno || brise) return;
+    setBrise(true);
+    const r = await SyncService.pozovi('admin_obrisi_nalog', korisnik?.token || '', { korisnik_id: zaBrisanje.id, korisnicko_ime: zaBrisanje.korisnicko_ime });
+    setBrise(false);
+    if (!r.ok) return Alert.alert('Nalog nije obrisan', r.poruka);
+    setZaBrisanje(null);
+    ucitajKorisnike();
+    Alert.alert('Nalog je obrisan', `Nalog ${zaBrisanje.korisnicko_ime} i njegovi podaci su obrisani sa servera.`);
+  };
   const prosledi = async () => {
     const poruka = `ZapišiTo: korisničko ime je ${privremena!.ime}, a privremena lozinka ${privremena!.lozinka}. Posle prijave izaberite svoju lozinku.`;
     try {
@@ -380,6 +395,12 @@ export default function AdminScreen({ onNazad, onPravila, onGreske }: { onNazad:
                     </TouchableOpacity>
                   )}
                 </View>
+
+                {item.rola !== 'admin' && (
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Obriši nalog: ${item.korisnicko_ime}`} style={[styles.btnObjasnjenje, { marginTop: 10 }]} onPress={() => { setPotvrdaImena(''); setZaBrisanje(item); }}>
+                    <Text style={[styles.btnObjasnjenjeTekst, { color: B.opasno }]}>Obriši nalog</Text>
+                  </TouchableOpacity>
+                )}
               </View>
             );
           }}
@@ -394,6 +415,19 @@ export default function AdminScreen({ onNazad, onPravila, onGreske }: { onNazad:
             <Text style={styles.lozinkaOpis}>Prikazuje se samo sada, zato je odmah prosledite. Posle prijave aplikacija traži od korisnika da izabere svoju.</Text>
             <Dugme tekst={Platform.OS !== 'web' ? 'Pošalji korisniku' : kopirano ? 'Kopirano' : 'Kopiraj poruku za korisnika'} onPress={prosledi} />
             <Dugme tekst="Zatvori" vrsta="sporedno" onPress={() => setPrivremena(null)} />
+          </View>
+        </Panel>
+      )}
+
+      {zaBrisanje && (
+        <Panel naslov="Obriši nalog" onZatvori={() => setZaBrisanje(null)}>
+          <View style={{ gap: 12, paddingVertical: 4 }}>
+            <Text style={styles.lozinkaOpis}>Korisnik: {zaBrisanje.korisnicko_ime}{zaBrisanje.email ? `\nMejl: ${zaBrisanje.email}` : ''}{`\nBeležaka na serveru: ${zaBrisanje.ukupno_podsetnika}`}</Text>
+            <Text style={styles.lozinkaOpis}>Nalog, pretplata i sve beleške na serveru se brišu zauvek. Beleške na uređaju korisnika ostaju. Prvo proverite da je zahtev stigao sa mejla ovog naloga.</Text>
+            <Text style={styles.lozinkaOpis}>Za potvrdu upišite korisničko ime: {zaBrisanje.korisnicko_ime}</Text>
+            <TextInput style={styles.unos} value={potvrdaImena} onChangeText={setPotvrdaImena} autoCapitalize="none" autoCorrect={false} placeholder="Korisničko ime" placeholderTextColor={B.prigusen} accessibilityLabel="Korisničko ime za potvrdu" />
+            <Dugme tekst={brise ? 'Briše se…' : 'Obriši zauvek'} vrsta="opasno" onemoguceno={!imePotvrdjeno || brise} onPress={obrisiNalog} />
+            <Dugme tekst="Odustani" vrsta="sporedno" onPress={() => setZaBrisanje(null)} />
           </View>
         </Panel>
       )}
@@ -567,6 +601,7 @@ const styles = stilovi(() => ({
   // Stilovi za Kalendar Modal
   objasnjenje: { fontSize: 14, lineHeight: 20, color: B.prigusen, marginTop: 12 },
   lozinka: { fontSize: 32, lineHeight: 42, fontWeight: '700', letterSpacing: 4, textAlign: 'center', color: B.tekst, backgroundColor: B.akcenatSvetli, borderRadius: 12, paddingVertical: 12, fontFamily: 'monospace' },
+  unos: { minHeight: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 12, backgroundColor: B.povrsina, paddingHorizontal: 14, fontSize: 16, color: B.tekst },
   lozinkaOpis: { fontSize: 15, lineHeight: 22, color: B.tekst },
   btnObjasnjenje: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 12, borderWidth: 1, borderColor: B.linija, backgroundColor: B.povrsina },
   btnObjasnjenjeTekst: { fontSize: 15, fontWeight: '600', color: B.tekst },

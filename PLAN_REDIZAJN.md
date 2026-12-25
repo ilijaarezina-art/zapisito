@@ -134,3 +134,10 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Server: tabela `greske`, jedan red po grešci sa brojem ponavljanja, najviše 300. Sa jedne adrese najviše 20 prijava za 15 minuta. Administracija, „Greške u aplikaciji“: `admin_greske`, `admin_ukloni_gresku`.
 - Android: `modules/brzo-snimanje` (vidžet, `SnimiActivity`) i `plugins/precice.js` (prečice na ikonici). Adresa nosi vreme dodira i važi 60 sekundi. `SnimiActivity` nije dostupna spolja, a šema `zapisito://` namerno nije prijavljena, da sajt ne može da uključi mikrofon.
 - Web: `public/manifest.webmanifest` sa istim prečicama (`?snimi=beleska`). U koren se posle izvoza kopiraju i `manifest.webmanifest` i `ikone/`.
+
+## 1.0.35: brisanje naloga iz Administracije
+
+- Dugme „Obriši nalog“ (`admin_obrisi_nalog`), za zahteve koji stignu mejlom. Traži da se upiše korisničko ime, a server proverava i ime i broj naloga. Ne važi za administratore.
+- `obrisiNalogIzBaze` je jedino mesto brisanja, i za korisnika i za administratora, u jednoj transakciji.
+- Prijave obrisanog naloga dobijaju `korisnik_id = 0`. Server tom uređaju vraća 410, a aplikacija odvaja beleške od naloga i odjavljuje ga, da odjava ne sakrije ili obriše beleške.
+- `brisanje-naloga.html` je adresa za Google Play (Data safety).

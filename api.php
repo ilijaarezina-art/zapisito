@@ -102,6 +102,28 @@ function osigurajTabelePrijave($pdo) {
     )");
 }
 
+/**
+ * Briše nalog i sve što mu pripada. Prijave gube vezu sa nalogom, a ostaje samo otisak tokena:
+ * po njemu uređaj saznaje da je nalog obrisan i zadržava svoje beleške. Broj 0 nije ničiji nalog.
+ */
+function obrisiNalogIzBaze($pdo, int $id): void {
+    osigurajKolonePodsetnici($pdo);
+    osigurajTabeluProba($pdo);
+    osigurajTabelePrijave($pdo);
+    $pdo->beginTransaction();
+    try {
+        foreach (['podsetnici', 'obrisane', 'iskoriscene_probe'] as $tabela) {
+            $pdo->prepare("DELETE FROM $tabela WHERE korisnik_id = ?")->execute([$id]);
+        }
+        $pdo->prepare("UPDATE sesije SET korisnik_id = 0 WHERE korisnik_id = ?")->execute([$id]);
+        $pdo->prepare("DELETE FROM korisnici WHERE id = ?")->execute([$id]);
+        $pdo->commit();
+    } catch (\Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
 function procitajToken(): string {
     // Apache/CGI ume da skloni Authorization zaglavlje, zato vise izvora
     $h = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
@@ -142,6 +164,11 @@ function prijavljeniKorisnik($pdo): ?array {
 
 function zahtevajPrijavu($pdo, bool $dozvoliStari = false): array {
     $k = prijavljeniKorisnik($pdo);
+    if (!$k && preg_match('/^zt_[0-9a-f]{64}$/', procitajToken())) {
+        $st = $pdo->prepare("SELECT 1 FROM sesije WHERE token_hash = ? AND korisnik_id = 0");
+        $st->execute([hash('sha256', procitajToken())]);
+        if ($st->fetchColumn()) odgovoriGreskom(410, 'Ovaj nalog je obrisan. Beleške na ovom uređaju su ostale.');
+    }
     if (!$k || ($k['stari_token'] && !$dozvoliStari)) {
         odgovoriGreskom(401, 'Prijava je istekla. Odjavite se i prijavite ponovo.');
     }
@@ -996,6 +1023,20 @@ switch ($action) {
         echo json_encode(["status" => "success", "korisnicko_ime" => $ime, "privremena_lozinka" => $lozinka]);
         break;
 
+    // Korisničko ime mora da se poklopi sa brojem naloga, da se ne obriše pogrešan
+    case 'admin_obrisi_nalog':
+        $admin = zahtevajAdmina($pdo);
+        $targetId = (int)($input['korisnik_id'] ?? 0);
+        $st = $pdo->prepare("SELECT role_id, korisnicko_ime FROM korisnici WHERE id = ?");
+        $st->execute([$targetId]);
+        $meta = $st->fetch();
+        if (!$meta) odgovoriGreskom(404, 'Korisnik ne postoji.');
+        if ($targetId === 1 || $targetId === (int)$admin['id'] || (int)$meta['role_id'] === 1) odgovoriGreskom(400, 'Nalog administratora ne može da se obriše odavde.');
+        if (($input['korisnicko_ime'] ?? null) !== $meta['korisnicko_ime']) odgovoriGreskom(400, 'Korisničko ime se ne slaže sa nalogom. Osvežite spisak i pokušajte ponovo.');
+        obrisiNalogIzBaze($pdo, $targetId);
+        echo json_encode(["status" => "success", "message" => "Nalog je obrisan."]);
+        break;
+
     case 'admin_toggle_status':
         zahtevajAdmina($pdo);
         $targetId = (int)($input['korisnik_id'] ?? 0);
@@ -1092,14 +1133,7 @@ switch ($action) {
             exit();
         }
 
-        // Briše korisnika, a zbog ON DELETE CASCADE u bazi automatski briše i sve njegove podsetnike
-        osigurajKolonePodsetnici($pdo);
-        $pdo->prepare("DELETE FROM obrisane WHERE korisnik_id = ?")->execute([$userId]);
-        $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ?")->execute([$userId]);
-        osigurajTabeluProba($pdo);
-        $pdo->prepare("DELETE FROM iskoriscene_probe WHERE korisnik_id = ?")->execute([$userId]);
-        $del = $pdo->prepare("DELETE FROM korisnici WHERE id = ?");
-        $del->execute([$userId]);
+        obrisiNalogIzBaze($pdo, $userId);
 
         echo json_encode([
             "status" => "success",

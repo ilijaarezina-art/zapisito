@@ -13,13 +13,18 @@ export interface RezultatSinhronizacije {
   kopija?: number;
 }
 
-function posalji(akcija: string, token: string, telo: object, signal?: AbortSignal) {
-  return fetch(`${DEFAULT_API_URL}?action=${akcija}`, {
+let naObrisanNalog: ((token: string) => Promise<void>) | null = null;
+
+async function posalji(akcija: string, token: string, telo: object, signal?: AbortSignal) {
+  const r = await fetch(`${DEFAULT_API_URL}?action=${akcija}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(telo),
     signal
   });
+  // Nalog je obrisan sa drugog mesta, na primer na zahtev poslat mejlom
+  if (r.status === 410) await naObrisanNalog?.(token);
+  return r;
 }
 
 let osvezeno = 0;
@@ -30,6 +35,9 @@ export type IshodProba = 'ok' | 'prijava' | 'mreza';
 let uToku: Promise<RezultatSinhronizacije> | null = null;
 
 export const SyncService = {
+  /** Poziva se kad server javi da nalog više ne postoji. */
+  pratiBrisanjeNaloga(f: (token: string) => Promise<void>) { naObrisanNalog = f; },
+
   /** Podešavanja koja važe za sve korisnike. Radi i bez naloga; bez interneta ostaje poslednje poznato. */
   async osveziPodesavanja(odmah = false): Promise<void> {
     if (!odmah && Date.now() - osvezeno < 5 * 60000) return;
