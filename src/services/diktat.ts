@@ -7,6 +7,8 @@
  * Zato se završni tekst uvek dodaje, a samo privremeni zamenjuje.
  */
 
+import { srediDatume } from './datumi.ts';
+
 export interface DogadjajiMotora {
   pocetak: () => void;
   rezultat: (tekst: string, zavrsni: boolean) => void;
@@ -167,7 +169,7 @@ export class SastavljacGovora {
     const delovi = tekst.split('\n').flatMap(red => red.split(KOMANDA_NOVA_STAVKA));
     delovi.forEach((deo, i) => {
       if (i > 0) zakljucene.push(...this.zakljuciStavku());
-      this.tekuca = spoji(this.tekuca, deo);
+      if (deo.trim()) this.tekuca = srediDatume(spoji(this.tekuca, deo));
     });
     return zakljucene;
   }
@@ -218,7 +220,7 @@ export class SastavljacGovora {
   stanje(): StanjeDiktata {
     const nepotvrdjeno = nastavi(this.odlozeno, saGranicama(this.privremeno, this.granice));
     // Dok korisnik kuca, razmak na kraju reda mora da ostane
-    const zaPrikaz = nepotvrdjeno ? nastavi(this.tekuca.trim(), nepotvrdjeno) : this.tekuca;
+    const zaPrikaz = nepotvrdjeno ? srediDatume(nastavi(this.tekuca.trim(), nepotvrdjeno)) : this.tekuca;
     return { tekst: [...this.stavke, zaPrikaz].join('\n'), tekucaStavka: zaPrikaz.split('\n').pop()!.trim() };
   }
 }

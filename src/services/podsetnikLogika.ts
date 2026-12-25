@@ -125,6 +125,9 @@ const BR = `\\d{1,3}|${Object.keys(BROJEVI).join('|')}`;
 const broj = (t: string) => BROJEVI[t] ?? parseInt(t, 10);
 const DAN_U_NEDELJI = [/\bnedelj[aeu]\b/, /\bponedelj(?:ak|ka|kom)\b/, /\butor(?:ak|ka|kom)\b/, /\bsred(?:a|u|e|om)\b/, /\bcetvrt(?:ak|ka|kom)\b/, /\bpet(?:ak|ka|kom)\b/, /\bsubot[aeu]\b/];
 
+const MESECI = ['januar', 'februar', 'mart', 'april', 'maj', 'jun', 'jul', 'avgust', 'septemb', 'oktob', 'novemb', 'decemb'];
+const DATUM = new RegExp(`\\b(\\d{1,2})\\. ?(?:(${MESECI.join('|')})[a-z]*|(\\d{1,2})\\.)(?: (20\\d{2}))?`);
+
 /** Vreme kad je rečeno samo "ujutru" ili "uveče", u minutima od ponoći. */
 export interface DelovDana { jutro: number; vece: number; }
 
@@ -175,9 +178,17 @@ export function prepoznajPodsetnik(tekst: string, sada = new Date(), dan: DelovD
 
   const d = new Date(sada);
   const danUNedelji = DAN_U_NEDELJI.findIndex(r => r.test(ostatak));
-  if (uzmiPodrazumevano && (ponavljanje !== 'ne' || danUNedelji >= 0 || /\b(?:preko)?sutra\b/.test(t))) uzmi(dan.jutro);
+  // "podseti me 15. marta u 10": tačan datum je važniji od dana u nedelji
+  const dat = DATUM.exec(t);
+  if (uzmiPodrazumevano && (dat || ponavljanje !== 'ne' || danUNedelji >= 0 || /\b(?:preko)?sutra\b/.test(t))) uzmi(dan.jutro);
   const postavi = () => d.setHours(sat ?? 9, minut, 0, 0);
-  if (/\bprekosutra\b/.test(t)) { d.setDate(d.getDate() + 2); postavi(); }
+  if (dat) {
+    const mesec = dat[2] ? MESECI.indexOf(dat[2]) : +dat[3] - 1;
+    d.setFullYear(dat[4] ? +dat[4] : sada.getFullYear(), mesec, +dat[1]);
+    if (d.getDate() !== +dat[1] || d.getMonth() !== mesec) return null;
+    postavi();
+    if (!dat[4] && d <= sada) d.setFullYear(d.getFullYear() + 1);
+  } else if (/\bprekosutra\b/.test(t)) { d.setDate(d.getDate() + 2); postavi(); }
   else if (/\bsutra\b/.test(t)) { d.setDate(d.getDate() + 1); postavi(); }
   else if (danUNedelji >= 0) {
     d.setDate(d.getDate() + ((danUNedelji - d.getDay() + 7) % 7));

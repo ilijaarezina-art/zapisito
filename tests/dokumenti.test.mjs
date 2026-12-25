@@ -62,3 +62,19 @@ test('neplaceni poslovi', () => {
   assert.deepEqual(neplaceni([]), { poslovi: [], zbir: '' });
   assert.deepEqual([1, 3, 5, 11, 12, 21, 22].map(n => poslovaCeka(n).split(' ').slice(1, 3).join(' ')), ['posao čeka', 'posla čekaju', 'poslova čeka', 'poslova čeka', 'poslova čeka', 'posao čeka', 'posla čekaju']);
 });
+test('pdf: svaka stavka je u svom redu, a svaka vrsta ima svoj izgled', () => {
+  const zap = b({ naslov: 'Zapisnik, 24. 12. 2026.', stavke: [s('Prisutni: Ana\nMarko'), s('Teme: '), s('Dogovoreno: Prvo\n\nDrugo <b>'), s('Van polja')] });
+  const h = htmlBeleske(zap);
+  assert.equal((h.match(/<tr>/g) || []).length, 5);
+  for (const x of ['<td>Ana</td>', '<td>Marko</td>', '<td>Prvo</td>', '<td>Drugo &lt;b&gt;</td>', '<h2>Ostalo</h2>', '24. decembar 2026.', '<h1>Zapisnik</h1>']) assert.ok(h.includes(x), x);
+  assert.ok(!h.includes('<h2>Teme</h2>'));
+  assert.equal(tekstBeleske(zap), 'Zapisnik, 24. 12. 2026.\n\nPrisutni:\n- Ana\n- Marko\n\nDogovoreno:\n- Prvo\n- Drugo <b>\n\nVan polja');
+  const n = htmlBeleske(b({ tip_zabelezke: 'nabavka', stavke: [s('Mleko', { kolicina: '1 l' }), s('Hleb', { kupljeno: true })] }));
+  assert.match(n, /Lista za nabavku/); assert.match(n, /<td class="b">1 l<\/td>/); assert.match(n, /Kupljeno: 1 od 2/);
+  assert.match(htmlBeleske(b({ meta: { kucice: true }, stavke: [s('x')] })), /<h1>Lista<\/h1>/);
+  const t = htmlBeleske(b({ tip_zabelezke: 'zakazano', naslov: 'Termin: Ana', klijent_ime: 'Ana', rok_datum: new Date(2026, 11, 25, 9, 5).toISOString(), opis_zadatka: 'Krečenje\nGletovanje' }));
+  assert.match(t, /Petak, 25\. decembar 2026\. u 9:05/); assert.match(t, /<p>Krečenje<\/p><p>Gletovanje<\/p>/);
+  assert.match(htmlBeleske(b({ stavke: [s('Jedan'), s('Dva')] })), /<p>Jedan<\/p><p>Dva<\/p>/);
+  assert.match(htmlBeleske(b({ meta: { kucice: true }, sirovi_tekst: 'a\nb' })), /<p>a<\/p><p>b<\/p>/);
+  assert.match(htmlPredracuna({ ...posao, napomene: 'Prva\nDruga' }, ''), /<p>Prva<\/p><p>Druga<\/p>/);
+});

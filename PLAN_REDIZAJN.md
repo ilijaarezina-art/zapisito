@@ -152,3 +152,10 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - „Danas“ (`ui/Danas.tsx`): današnji termini i podsetnici (`danasnje`) i poslovi za naplatu (`neplaceni`). Ne vidi se kad je prazan, u pretrazi i filteru, i može da se isključi u Podešavanjima.
 - `meta.naplaceno` je vreme naplate posla. Usklađuje se između uređaja i ulazi u rezervnu kopiju. Arhivirani poslovi se ne računaju.
 - `UpoznavanjeScreen` se prikazuje jednom, samo bez naloga i bez beležaka. Mikrofon se traži uz objašnjenje. Ponovo se otvara iz Podešavanja.
+
+## 1.0.39: datumi iz govora i izgled PDF-a
+
+- `services/datumi.ts` (`srediDatume`) piše izgovorene datume pravilno: „petnaestog marta dve hiljade dvadeset šeste“ je „15. marta 2026.“, a „15 3 2026“ je „15. 3. 2026.“ Poziva se samo iz `diktat.ts`; ono što se kuca se ne menja.
+- Podsetnik iz govora razume i tačan datum („podseti me 15. marta u 10“).
+- `services/dokumenti.ts` ima stalan izgled PDF-a za svaku vrstu: beleška, zapisnik, lista, nabavka, termin i predračun. Svaka stavka je u svom redu. Format je A4 i na telefonu.
+- Moduli koji se testiraju uvoze jedan drugog sa nastavkom `.ts`, da bi radili i u `node --test`.

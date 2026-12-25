@@ -17,8 +17,9 @@ export async function sacuvajFajl(naziv: string, sadrzaj: string, vrsta: 'txt' |
   await podeliFajl(f, vrsta);
 }
 
+/** A4; bez ovoga telefon pravi američki format papira. */
 export async function podeliPdf(html: string, naziv: string): Promise<void> {
-  const { uri } = await Print.printToFileAsync({ html });
+  const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842 });
   const f = new File(Paths.cache, naziv);
   if (f.exists) f.delete();
   await new File(uri).move(f);
