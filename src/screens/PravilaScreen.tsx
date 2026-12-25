@@ -53,7 +53,7 @@ export default function PravilaScreen({ korisnik, onNazad }: { korisnik: Korisni
       <View style={st.opis}>
         <Text style={st.naziv}>{m.naziv}</Text>
         {!!m.kljuc && v(m.kljuc) > 0 && <Text style={st.pomoc}>Jednu probu troši {m.proba}.</Text>}
-        {m.kljuc === 'server' && <Text style={st.pomoc}>Korisnik mora da ima nalog. Probe ovde nisu moguće.</Text>}
+        {!!m.kljuc && !imaProbe(m.kljuc) && <Text style={st.pomoc}>{m.kljuc === 'server' ? 'Korisnik mora da ima nalog. ' : ''}Probe ovde nisu moguće.</Text>}
       </View>
       {m.kljuc
         ? <Pravilo naziv={m.naziv} vrednost={v(m.kljuc)} saProbama={imaProbe(m.kljuc)} onPromena={n => promeni(m.kljuc!, n)} />

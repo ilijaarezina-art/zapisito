@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { htmlBeleske, htmlPredracuna, izvozTeksta, napraviKopiju, nazivFajla, procitajKopiju, tekstBeleske, zaNaplatu, neplaceni, poslovaCeka } from '../src/services/dokumenti.ts';
+import { htmlBeleske, htmlPredracuna, izvozTeksta, napraviKopiju, nazivFajla, procitajKopiju, tekstBeleske, zaNaplatu, neplaceni, poslovaCeka, firmaIzKopije } from '../src/services/dokumenti.ts';
+import { praznaFirma } from '../src/services/firma.ts';
 import { bezPraznihRedova, jeZapisnik, kategorija, osnovaOd, poKategorijama, poljeZapisnika, prazna, UGRADJENI, upisiPolje } from '../src/services/sabloni.ts';
 const b = x => ({ uuid_lokalni: 'local_1', sirovi_tekst: '', naslov: '', klijent_ime: '', lokacija: '', iznos: 0, valuta: 'RSD', je_kapara: false, rok_datum: null, opis_zadatka: '', je_zavrseno: false, kreirano_na_uredjaju: '2026-12-23T10:00:00.000Z', is_synced: true, vlasnik_id: 7, server_id: 3, tip_zabelezke: 'beleska', ...x });
 const s = (opis, x = {}) => ({ opis, iznos: 0, valuta: 'RSD', kupljeno: false, ...x });
@@ -14,8 +15,9 @@ test('tekst beleske', () => {
 });
 test('predracun ima PDV i ne propusta html', () => {
   assert.equal(zaNaplatu(posao), 1200); assert.equal(zaNaplatu({ ...posao, obracunaj_pdv: false }), 1000);
-  const h = htmlPredracuna(posao, 'Ana & sin');
-  assert.match(h, /Ukupno<\/span><span>1\.200 RSD/); assert.match(h, /Fug &lt;b&gt;masa/); assert.match(h, /Ana &amp; sin/); assert.match(h, /2 kg/);
+  const h = htmlPredracuna(posao, praznaFirma(), 'Ana & sin');
+  assert.match(h, /Za uplatu<\/span><span>1\.200,00 RSD/); assert.match(h, /Osnovica<\/span><span>1\.000,00 RSD/); assert.match(h, /Fug &lt;b&gt;masa/); assert.match(h, /Ana &amp; sin/); assert.match(h, /<td>kg<\/td><td class="b">2<\/td>/);
+  assert.ok(!/<img|Podaci za uplatu|PIB|u sistemu PDV-a/.test(h));
   assert.match(htmlBeleske(b({ naslov: '<script>', stavke: [s('x')] })), /<h1>&lt;script&gt;/);
 });
 test('naziv fajla', () => { assert.equal(nazivFajla(b({ naslov: 'Posao: 1/2?' }), 'pdf'), 'Posao 1 2.pdf'); assert.equal(nazivFajla(b({ naslov: '...' }), 'pdf'), 'Beleška.pdf'); });
@@ -76,5 +78,18 @@ test('pdf: svaka stavka je u svom redu, a svaka vrsta ima svoj izgled', () => {
   assert.match(t, /Petak, 25\. decembar 2026\. u 9:05/); assert.match(t, /<p>Krečenje<\/p><p>Gletovanje<\/p>/);
   assert.match(htmlBeleske(b({ stavke: [s('Jedan'), s('Dva')] })), /<p>Jedan<\/p><p>Dva<\/p>/);
   assert.match(htmlBeleske(b({ meta: { kucice: true }, sirovi_tekst: 'a\nb' })), /<p>a<\/p><p>b<\/p>/);
-  assert.match(htmlPredracuna({ ...posao, napomene: 'Prva\nDruga' }, ''), /<p>Prva<\/p><p>Druga<\/p>/);
+  assert.match(htmlPredracuna({ ...posao, napomene: 'Prva\nDruga' }, praznaFirma(), ''), /<p>Prva<\/p><p>Druga<\/p>/);
+});
+
+test('zaglavlje predracuna', () => {
+  const f = { ...praznaFirma(), logo: 'data:image/png;base64,AAAA', naziv: 'Petrović <PR>', adresa: 'Glavna 1', mesto: 'Smederevo', pib: '100002887', mb: '17162543', racun: '160-1-22', banka: 'Banka', pdv: false, placanje: 'Avans', potpisnik: 'Marko' };
+  const p = { ...posao, obracunaj_pdv: false, klijent_ime: 'Kupac d.o.o.', rok_datum: new Date(2027, 0, 20).toISOString(), meta: { kupac: { pib: '104052135', mb: '' }, predracun: { broj: '5/2026', datum: new Date(2026, 11, 25).toISOString(), vazi: 15, placanje: '' } } };
+  const h = htmlPredracuna(p, f, 'ana');
+  for (const x of ['src="data:image/png;base64,AAAA"', 'Petrović &lt;PR&gt;', 'Glavna 1, Smederevo', 'PIB: 100002887', 'Matični broj: 17162543', 'Predračun br. 5/2026', 'Smederevo, 25. 12. 2026.', '<td>Važi do</td><td>9. 1. 2027.', '20. 1. 2027.', 'Kupac d.o.o.', 'PIB: 104052135', '<td>5-2026</td>', 'nije u sistemu PDV-a', 'Marko<br>']) assert.ok(h.includes(x), x);
+  assert.ok(!h.includes('Avans')); // na poslu je namerno obrisano
+  assert.ok(!htmlPredracuna(p, { ...f, logo: 'data:image/png;base64,"x' }, '').includes('<img'));
+  assert.ok(!htmlPredracuna(posao, f, '').includes('nije u sistemu PDV-a'));
+  const k = napraviKopiju([p], f), [n] = procitajKopiju(k);
+  assert.deepEqual([n.meta.predracun, n.meta.kupac, firmaIzKopije(k)], [p.meta.predracun, p.meta.kupac, f]);
+  assert.equal(firmaIzKopije(napraviKopiju([p])), null);
 });

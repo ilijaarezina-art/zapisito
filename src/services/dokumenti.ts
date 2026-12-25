@@ -1,4 +1,6 @@
 import { kategorija, POLJA_ZAPISNIKA, poljeZapisnika } from './sabloni.ts';
+import { cistaFirma, ispravanLogo, pozivNaBroj, vaziDo, VAZENJE } from './firma.ts';
+import type { Firma } from './firma.ts';
 import type { LokalniPodsetnik, StavkaSpecifikacije } from './storage';
 
 /** Beleška kao tekst, kao stranica za PDF i kao rezervna kopija. Bez pristupa telefonu. */
@@ -102,6 +104,14 @@ const STIL = `
   .zbir { margin-left: auto; width: 290px; } .zbir div { display: flex; justify-content: space-between; padding: 4px 8px; }
   .ukupno { font-size: 18px; font-weight: 700; border-top: 2px solid #14211C; margin-top: 4px; }
   .uz table { margin: 0; }
+  .memo { align-items: flex-start; } .logo { display: block; max-width: 230px; max-height: 90px; margin-bottom: 8px; } .firma { font-size: 19px; line-height: 1.3; font-weight: 700; }
+  .predmet { font-size: 16px; margin-top: 2px; } .dvoje { display: flex; justify-content: space-between; gap: 28px; margin: 18px 0 20px; break-inside: avoid; page-break-inside: avoid; }
+  .kupac { flex: 1; min-width: 0; border: 1px solid #D5DEDA; border-radius: 8px; padding: 12px 14px; } .prazan { height: 44px; border-bottom: 1px solid #52625B; }
+  .detalji { width: 46%; flex: none; margin: 0; } .detalji td { padding: 5px 0; } .detalji td:first-child { width: 118px; color: #52625B; } .detalji td:last-child { font-weight: 600; }
+  .detalji { align-self: flex-start; } .stavke td { padding: 6px 8px; } .rbr { white-space: nowrap; }
+  .dno { display: flex; justify-content: space-between; align-items: flex-start; gap: 28px; break-inside: avoid; page-break-inside: avoid; } .dno .zbir { flex: none; }
+  .uplata { flex: 1; min-width: 0; } .uplata h2 { margin: 0 0 4px; font-size: 14px; } .uplata .podaci { margin: 0; } .uplata td { padding: 3px 0; border: 0; font-size: 13px; } .uplata .podaci td:first-child { width: 100px; }
+  .napomene { margin-top: 18px; } .napomene h2 { margin: 0 0 4px; font-size: 14px; } .napomene p { margin: 0 0 3px; font-size: 13px; } .sitno { font-size: 12px; margin: 18px 0 0; }
   .potpisi { display: flex; justify-content: space-between; gap: 60px; padding-top: 48px; }
   .potpisi div { flex: 1; border-top: 1px solid #14211C; padding-top: 6px; text-align: center; font-size: 12px; color: #52625B; }`;
 const KVACICA = '<svg viewBox="0 0 12 12"><path d="M2.5 6.5 5 9l4.5-5.5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -175,27 +185,57 @@ export function htmlBeleske(b: LokalniPodsetnik): string {
   return stranica(b.naslov || 'Beleška', telo);
 }
 
-export function htmlPredracuna(b: LokalniPodsetnik, izdaje: string): string {
+const novac = (n: number) => (Number(n) || 0).toLocaleString('sr-RS', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const redovi = (r: (string | false | null | undefined)[]) => r.filter(x => x && x.trim()).map(x => `<div>${esc((x as string).trim())}</div>`).join('');
+const uz = (naziv: string, v: string | null | undefined) => (v || '').trim() && `${naziv}: ${v!.trim()}`;
+
+/** `izdaje` je ime sa naloga i važi samo dok podaci firme nisu upisani. */
+export function htmlPredracuna(b: LokalniPodsetnik, f: Firma, izdaje: string): string {
   const stavke = pune(b);
   const v = esc(b.valuta);
-  const redovi = (stavke.length ? stavke : [{ opis: b.opis_zadatka || b.naslov || 'Ugovoreni radovi', kolicina: 1, jed_mere: '', jed_cena: b.iznos, iznos: b.iznos, valuta: b.valuta }])
-    .map((s, i) => `<tr><td class="rb">${i + 1}.</td><td>${saRedovima(s.opis)}</td><td class="b">${esc(s.kolicina ?? '')} ${esc(s.jed_mere ?? '')}</td><td class="b">${s.jed_cena ? cifra(Number(String(s.jed_cena).replace(',', '.'))) : ''}</td><td class="b">${cifra(s.iznos)}</td></tr>`).join('');
-  return stranica(`Predračun ${b.naslov || ''}`.trim(),
-    zaglavlje('Predračun', b.naslov || '', `${izdaje ? `<strong style="color:#14211C">${esc(izdaje)}</strong><br>` : ''}${dugDatum(new Date().toISOString())}`) +
-    podaci([['Klijent', b.klijent_ime], ['Telefon', b.klijent_telefon], ['Adresa', b.lokacija], ['Rok', dugDatum(b.rok_datum)]]) +
-    `<table><thead><tr><th></th><th>Opis</th><th class="b">Količina</th><th class="b">Cena (${v})</th><th class="b">Iznos (${v})</th></tr></thead><tbody>${redovi}</tbody></table>` +
-    '<div class="zbir">' +
-    (b.obracunaj_pdv ? `<div><span>Bez PDV-a</span><span>${cifra(b.iznos)} ${v}</span></div><div><span>PDV ${b.pdv_procenat || 20}%</span><span>${cifra(b.pdv_iznos || 0)} ${v}</span></div>` : '') +
-    `<div class="ukupno"><span>Ukupno</span><span>${cifra(zaNaplatu(b))} ${v}</span></div></div>` +
-    (uRedove(b.napomene).length ? `<h2>Napomene</h2><div class="sivo">${pasusi(uRedove(b.napomene))}</div>` : ''));
+  const p = b.meta?.predracun;
+  const dat = p?.datum || new Date().toISOString();
+  const broj = (p?.broj || '').trim();
+  const firma = f.naziv.trim() || izdaje;
+  const placanje = (p?.placanje ?? f.placanje).trim();
+  const redoviTabele = (stavke.length ? stavke : [{ opis: b.opis_zadatka || b.naslov || 'Ugovoreni radovi', kolicina: 1, jed_mere: '', jed_cena: b.iznos, iznos: b.iznos, valuta: b.valuta }])
+    .map((s, i) => `<tr><td class="rb">${i + 1}.</td><td>${saRedovima(s.opis)}</td><td>${esc(s.jed_mere ?? '')}</td><td class="b">${esc(String(s.kolicina ?? '').replace('.', ','))}</td><td class="b">${s.jed_cena ? novac(Number(String(s.jed_cena).replace(',', '.'))) : ''}</td><td class="b">${novac(s.iznos)}</td></tr>`).join('');
+  const detalji: [string, string][] = [
+    [f.mesto.trim() ? 'Mesto i datum' : 'Datum izdavanja', `${f.mesto.trim() ? `${f.mesto.trim()}, ` : ''}${datum(dat)}`],
+    ['Važi do', datum(vaziDo(dat, p?.vazi || f.vazi).toISOString())],
+    ['Rok završetka', datum(b.rok_datum)],
+    ['Plaćanje', placanje]
+  ];
+  const uplata = f.racun.trim() ? `<div class="uplata"><h2>Podaci za uplatu</h2>${podaci([['Primalac', firma], ['Tekući račun', f.racun], ['Banka', f.banka], ['Poziv na broj', pozivNaBroj(broj)], ['Svrha uplate', broj ? `Uplata po predračunu ${broj}` : '']])}</div>` : '';
+  return stranica(`Predračun ${broj}`.trim(),
+    `<header class="memo"><div>${ispravanLogo(f.logo) ? `<img class="logo" src="${f.logo}" alt="">` : ''}<div class="firma">${esc(firma)}</div></div>` +
+    `<div class="desno sivo">${redovi([[f.adresa, f.mesto].map(x => x.trim()).filter(Boolean).join(', '), uz('PIB', f.pib), uz('Matični broj', f.mb), uz('Tekući račun', f.racun), uz('Telefon', f.telefon), f.email, f.sajt])}</div></header>` +
+    `<h1>Predračun${broj ? ` br. ${esc(broj)}` : ''}</h1>${(b.naslov || '').trim() ? `<div class="predmet">${esc(b.naslov!.trim())}</div>` : ''}` +
+    `<div class="dvoje"><div class="kupac"><div class="vrsta">Kupac</div>${(b.klijent_ime || '').trim() ? `<strong>${esc(b.klijent_ime.trim())}</strong>` : '<div class="prazan"></div>'}` +
+    `${redovi([b.lokacija, uz('PIB', b.meta?.kupac?.pib), uz('Matični broj', b.meta?.kupac?.mb), uz('Telefon', b.klijent_telefon)])}</div>` +
+    `<table class="detalji">${detalji.filter(x => x[1]).map(x => `<tr><td>${x[0]}</td><td>${esc(x[1])}</td></tr>`).join('')}</table></div>` +
+    `<table class="stavke"><thead><tr><th class="rbr">R. br.</th><th>Naziv robe ili usluge</th><th>Jed. mere</th><th class="b">Količina</th><th class="b">Cena${b.obracunaj_pdv ? ' bez PDV-a' : ''}</th><th class="b">Iznos (${v})</th></tr></thead><tbody>${redoviTabele}</tbody></table>` +
+    '<div class="dno">' + uplata + '<div class="zbir">' +
+    (b.obracunaj_pdv ? `<div><span>Osnovica</span><span>${novac(b.iznos)} ${v}</span></div><div><span>PDV ${b.pdv_procenat || 20}%</span><span>${novac(b.pdv_iznos || 0)} ${v}</span></div>` : '') +
+    `<div class="ukupno"><span>Za uplatu</span><span>${novac(zaNaplatu(b))} ${v}</span></div></div></div>` +
+    (b.obracunaj_pdv || !f.naziv.trim() ? '' : `<p class="sivo sitno">${f.pdv ? 'Iznosi su bez PDV-a.' : 'Izdavalac nije u sistemu PDV-a, pa PDV nije obračunat.'}</p>`) +
+    (uRedove(b.napomene).length ? `<div class="napomene"><h2>Napomene</h2><div class="sivo">${pasusi(uRedove(b.napomene))}</div></div>` : '') +
+    `<div class="kraj"><div class="potpisi"><div>${f.potpisnik.trim() ? `${esc(f.potpisnik.trim())}<br>` : ''}Za izdavaoca</div><div>Za kupca</div></div>` +
+    '<p class="sivo sitno">Predračun je ponuda za plaćanje. Nije fiskalni račun i ne potvrđuje da je iznos plaćen.</p></div>');
 }
 
 // ---------------- Rezervna kopija ----------------
 
-export function napraviKopiju(beleske: LokalniPodsetnik[]): string {
+export function napraviKopiju(beleske: LokalniPodsetnik[], firma?: Firma): string {
   // Podaci o nalogu i serveru ne idu u fajl
   const ciste = beleske.map(({ server_id, vlasnik_id, is_synced, verzija, osnova, izKopije, ...b }) => b);
-  return JSON.stringify({ aplikacija: 'zapisito', verzija: 1, napravljeno: new Date().toISOString(), beleske: ciste }, null, 1);
+  return JSON.stringify({ aplikacija: 'zapisito', verzija: 1, napravljeno: new Date().toISOString(), ...(firma?.naziv ? { firma } : {}), beleske: ciste }, null, 1);
+}
+
+/** Podaci firme iz kopije koju je `procitajKopiju` već prihvatio. */
+export function firmaIzKopije(sadrzaj: string): Firma | null {
+  const f = JSON.parse(sadrzaj.replace(/^\uFEFF/, '')).firma;
+  return f && typeof f === 'object' ? cistaFirma(f) : null;
 }
 
 const tekst = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
@@ -234,6 +274,8 @@ export function procitajKopiju(sadrzaj: string): LokalniPodsetnik[] {
           ...(Array.isArray(m.oznake) ? { oznake: m.oznake.filter((o: any) => typeof o === 'string') } : {}),
           ...(typeof m.arhivirana === 'boolean' ? { arhivirana: m.arhivirana } : {}),
           ...(vreme(m.naplaceno) ? { naplaceno: m.naplaceno } : {}),
+          ...(m.predracun && typeof m.predracun === 'object' ? { predracun: { broj: tekst(m.predracun.broj), datum: vreme(m.predracun.datum) || '', vazi: VAZENJE.includes(m.predracun.vazi) ? m.predracun.vazi : 15, placanje: tekst(m.predracun.placanje) } } : {}),
+          ...(m.kupac && typeof m.kupac === 'object' ? { kupac: { pib: tekst(m.kupac.pib), mb: tekst(m.kupac.mb) } } : {}),
           zakacena: !!m.zakacena, kucice: !!m.kucice, obrisana: vreme(m.obrisana), sablon: !!m.sablon,
           podsetnik: p && {
             ...(vreme(p.kada) ? { kada: p.kada } : {}),

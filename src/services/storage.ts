@@ -8,6 +8,7 @@ import { BESPLATNO, dodajProbu, praznoStanjeProba, pretplataVazi, primeniProbe, 
 import { isto, saOznakama, slika, Slika, spoji } from './spajanje';
 import { parsirajTekst } from './parser';
 import type { Podsetnik } from './podsetnikLogika';
+import { cistaFirma, Firma, Kupac, praznaFirma, Predracun, SacuvanaFirma } from './firma';
 
 export interface StavkaSpecifikacije {
   id?: string;
@@ -37,6 +38,10 @@ export interface MetaBeleske {
   sablon?: boolean;
   /** Kada je posao označen kao naplaćen. */
   naplaceno?: string | null;
+  /** Broj, datum i uslovi predračuna. Upisuju se kad se prvi put napravi PDF. */
+  predracun?: Predracun | null;
+  /** Poreski podaci klijenta koji je firma. */
+  kupac?: Kupac | null;
 }
 
 export interface LokalniPodsetnik {
@@ -104,7 +109,9 @@ const STORAGE_KEYS = {
   POSLEDNJI_KORISNIK: 'zapisito_poslednji_korisnik_v1',
   BRISANJA: 'zapisito_brisanja_v1',
   NACRT: 'zapisito_nacrt_v1',
-  PROBE: 'zapisito_probe_v3'
+  PROBE: 'zapisito_probe_v3',
+  /** Poseban zapis za svaki nalog. */
+  FIRMA: 'zapisito_firma_v1_'
 };
 
 async function citajJson<T>(kljuc: string, podrazumevano: T): Promise<T> {
@@ -162,6 +169,19 @@ export function stavkeNabavke(tekst: string): StavkaSpecifikacije[] {
   });
 }
 
+const kljucFirme = (vlasnik: number | null) => STORAGE_KEYS.FIRMA + (vlasnik ?? 'bez');
+const citajFirmu = async (vlasnik: number | null): Promise<SacuvanaFirma | null> => {
+  const x = await citajJson<SacuvanaFirma | null>(kljucFirme(vlasnik), null);
+  return x && { ...x, podaci: cistaFirma(x.podaci) };
+};
+/** Podaci prelaze na drugog vlasnika samo ako ih on već nema. */
+async function prenesiFirmu(od: number | null, na: number | null) {
+  const x = await citajFirmu(od);
+  if (!x) return;
+  if (!(await citajFirmu(na))) await AsyncStorage.setItem(kljucFirme(na), JSON.stringify({ ...x, poslato: false }));
+  await AsyncStorage.removeItem(kljucFirme(od));
+}
+
 const slusaociProba = new Set<() => void>();
 /** Javlja kad se promeni broj potrošenih proba, ovde ili na serveru. */
 export function naPromenuProba(f: () => void) {
@@ -177,7 +197,26 @@ async function izmeniProbe(korisnikId: number, f: (s: StanjeProba) => StanjeProb
   slusaociProba.forEach(x => x());
 }
 
+/** Posao ili termin napravljen iz klijenta, dok se u njega ništa ne upiše. */
+let netaknut: string | null = null;
+/** Poslednji upis ekrana koji se upravo zatvara. */
+let izlaz: Promise<unknown> = Promise.resolve();
+
 export const StorageService = {
+  /** Od sada ostaje, jer je u njega nešto upisano. */
+  zadrzi(uuid: string) { if (netaknut === uuid) netaknut = null; },
+  /** Poziva se pre prikaza spiska: ono što je samo otvoreno i zatvoreno ne ostaje među beleškama. */
+  ukloniNetaknut() {
+    const uuid = netaknut;
+    netaknut = null;
+    if (uuid) this.obrisiPodsetnik(uuid);
+  },
+  async napraviZaKlijenta(o: Partial<LokalniPodsetnik>): Promise<LokalniPodsetnik> {
+    const b = await this.napraviOd(o);
+    netaknut = b.uuid_lokalni;
+    return b;
+  },
+
   async sacuvajPodsetnik(podsetnik: Omit<LokalniPodsetnik, 'uuid_lokalni' | 'is_synced' | 'kreirano_na_uredjaju'>): Promise<LokalniPodsetnik> {
     return redom(async () => {
       const sada = new Date().toISOString();
@@ -194,12 +233,18 @@ export const StorageService = {
     });
   },
 
+  /** Spisak koji se otvara posle ovoga čeka da se upis završi, pa odmah pokazuje novo stanje. */
+  sacekaj(upis: Promise<unknown>) { izlaz = upis.catch(() => {}); },
+
   async getSviPodsetnici(): Promise<LokalniPodsetnik[]> {
+    await izlaz;
+    await red; // sačekaj upise koji su već krenuli
     const vreme = (b: LokalniPodsetnik) => new Date(b.kreirano_na_uredjaju).getTime() || 0;
     return vidljiveBeleske(await sveSaTelefona(), await aktivniVlasnik()).sort((a, b) => vreme(b) - vreme(a));
   },
 
   async azurirajPodsetnik(uuid: string, updates: Partial<LokalniPodsetnik>): Promise<void> {
+    this.zadrzi(uuid);
     return redom(async () => {
       const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
       if (!b) return;
@@ -263,6 +308,7 @@ export const StorageService = {
 
   /** Menja samo navedena svojstva, na osnovu najnovijeg stanja beleške. */
   async azurirajMetu(uuid: string, izmene: Partial<MetaBeleske>): Promise<void> {
+    this.zadrzi(uuid);
     return redom(async () => {
       const b = (await sveSaTelefona()).find(x => x.uuid_lokalni === uuid);
       if (!b) return;
@@ -317,6 +363,29 @@ export const StorageService = {
   getNacrt: () => citajJson<Nacrt | null>(STORAGE_KEYS.NACRT, null),
   obrisiNacrt: () => AsyncStorage.removeItem(STORAGE_KEYS.NACRT),
 
+  // ---------------- Podaci firme ----------------
+  /** Podaci za zaglavlje predračuna. Dok ništa nije upisano, sva polja su prazna. */
+  async getFirma(): Promise<Firma> {
+    await red;
+    return (await citajFirmu(await aktivniVlasnik()))?.podaci || praznaFirma();
+  },
+  async sacuvajFirmu(podaci: Firma): Promise<void> {
+    return redom(async () => {
+      const vlasnik = await aktivniVlasnik();
+      const dosad = await citajFirmu(vlasnik);
+      // Vreme uvek raste, i kad je sat na uređaju vraćen
+      await AsyncStorage.setItem(kljucFirme(vlasnik), JSON.stringify({ podaci: cistaFirma(podaci), izmenjeno: Math.max(Date.now(), (dosad?.izmenjeno || 0) + 1), poslato: false }));
+    });
+  },
+  getSacuvanaFirma: (korisnikId: number) => citajFirmu(korisnikId),
+  /** Odgovor servera važi, osim ako je u međuvremenu nešto izmenjeno na uređaju. */
+  async primeniFirmu(korisnikId: number, server: { podaci: unknown; izmenjeno: number }, poslatoVreme: number): Promise<void> {
+    return redom(async () => {
+      if (((await citajFirmu(korisnikId))?.izmenjeno || 0) !== poslatoVreme) return;
+      await AsyncStorage.setItem(kljucFirme(korisnikId), JSON.stringify({ podaci: cistaFirma(server.podaci), izmenjeno: server.izmenjeno, poslato: true }));
+    });
+  },
+
   // ---------------- Prijava i odjava ----------------
   /** Beleške napravljene bez naloga prelaze na nalog. Tuđe se ne diraju, samo se ne prikazuju. */
   async prijavi(korisnik: KorisnikCache, licenca: LicencaCache): Promise<void> {
@@ -324,6 +393,7 @@ export const StorageService = {
       const sve = await sveSaTelefona();
       const bezVlasnika = sve.filter(b => b.vlasnik_id == null).map(b => ({ ...b, vlasnik_id: korisnik.id }));
       if (bezVlasnika.length) await BeleskeBaza.upisi(bezVlasnika, stareBeleske);
+      await prenesiFirmu(null, korisnik.id);
       await this.sacuvajKorisnika(korisnik);
       await this.sacuvajLicencu(licenca);
       await AsyncStorage.setItem(STORAGE_KEYS.POSLEDNJI_KORISNIK, JSON.stringify(korisnik.id));
@@ -343,6 +413,7 @@ export const StorageService = {
         if (Platform.OS === 'web') {
           const naServeru = sve.filter(b => b.vlasnik_id === k.id && b.is_synced).map(b => b.uuid_lokalni);
           await BeleskeBaza.obrisi(naServeru, stareBeleske);
+          if ((await citajFirmu(k.id))?.poslato) await AsyncStorage.removeItem(kljucFirme(k.id));
         }
       }
       await AsyncStorage.removeItem(STORAGE_KEYS.KORISNIK);
@@ -358,6 +429,7 @@ export const StorageService = {
         njegove.map(b => ({ ...b, vlasnik_id: null, server_id: undefined, verzija: undefined, osnova: undefined, is_synced: false })),
         stareBeleske
       );
+      await prenesiFirmu(korisnikId, null);
     });
   },
 

@@ -61,7 +61,7 @@ const metaKljuc = (b: Partial<Slika>, k: keyof MetaBeleske): string => {
   if (!v || (Array.isArray(v) && !v.length)) return '';
   return typeof v === 'object' && !Array.isArray(v) ? JSON.stringify(Object.keys(v).sort().map(x => [x, v[x]])) : JSON.stringify(v);
 };
-const META: (keyof MetaBeleske)[] = ['boja', 'oznake', 'zakacena', 'arhivirana', 'obrisana', 'kucice', 'podsetnik', 'sablon', 'naplaceno'];
+const META: (keyof MetaBeleske)[] = ['boja', 'oznake', 'zakacena', 'arhivirana', 'obrisana', 'kucice', 'podsetnik', 'sablon', 'naplaceno', 'predracun', 'kupac'];
 
 function istTekst(a: Slika, b: Slika): boolean {
   const x = saOznakama(a.stavke), y = saOznakama(b.stavke);

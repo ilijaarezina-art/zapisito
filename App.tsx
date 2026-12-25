@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, AppState, BackHandler, Keyboard, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Obavestenja } from './src/services/obavestenja';
@@ -10,12 +10,16 @@ import { proveriAzuriranje } from './src/services/azuriranje';
 import { podesavanja, promeniPodesavanja, ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
 import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
 import { tipBeleske } from './src/services/pregled';
+import type { Klijent } from './src/services/klijenti';
 import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from './src/services/storage';
 import { SyncService } from './src/services/sync';
 import { VoiceService } from './src/services/voiceService';
 import PanelPretplate from './src/ui/PanelPretplate';
-import { useZakljucano } from './src/ui/probe';
+import { smeProbu, useZakljucano } from './src/ui/probe';
 import AdminScreen from './src/screens/AdminScreen';
+import FirmaScreen from './src/screens/FirmaScreen';
+import KlijentiScreen from './src/screens/KlijentiScreen';
+import ZaradaScreen, { IzborZarade } from './src/screens/ZaradaScreen';
 import GreskeScreen from './src/screens/GreskeScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import BeleskaScreen from './src/screens/BeleskaScreen';
@@ -32,7 +36,10 @@ import { B, jeTamna, stilovi } from './src/ui/tema';
 type Ekran =
   | { ime: 'pocetna' }
   | { ime: 'beleska'; uuid: string | null; /** Otvorena iz vidžeta ili prečice: mikrofon se uključuje sam. */ snimaj?: boolean }
-  | { ime: 'obrazac'; uuid: string }
+  | { ime: 'obrazac'; uuid: string; nov?: boolean; nazad?: Ekran }
+  | { ime: 'klijenti'; /** Ključ otvorenog klijenta. */ klijent?: string; upit?: string; nazad?: Ekran }
+  | { ime: 'zarada'; izbor?: IzborZarade }
+  | { ime: 'firma'; nazad?: Ekran }
   | { ime: 'nalog' }
   | { ime: 'podesavanja' }
   | { ime: 'upoznavanje'; iz?: 'podesavanja' }
@@ -103,18 +110,32 @@ function Aplikacija() {
     }
   }, []);
 
+  /** Tamo odakle je ekran otvoren, a to je najčešće početna. */
+  const ekranRef = useRef(ekran);
+  ekranRef.current = ekran;
+  // Pre nego što spisak učita beleške
+  useLayoutEffect(() => { if (ekran.ime === 'pocetna' || ekran.ime === 'klijenti') StorageService.ukloniNetaknut(); }, [ekran]);
+  const nazad = useCallback(() => {
+    const e = ekranRef.current;
+    if ('nazad' in e && e.nazad) idiNa(e.nazad); else naPocetnu();
+  }, [idiNa, naPocetnu]);
+
   useEffect(() => {
     if (Platform.OS !== 'web') return;
-    const f = () => { uIstoriji.current = false; setEkran(POCETNA); };
+    const f = () => {
+      uIstoriji.current = false;
+      const e = ekranRef.current;
+      if ('nazad' in e && e.nazad) idiNa(e.nazad); else setEkran(POCETNA);
+    };
     window.addEventListener('popstate', f);
     return () => window.removeEventListener('popstate', f);
   }, []);
 
   useEffect(() => {
-    if (!['nalog', 'podesavanja', 'prijava', 'admin'].includes(ekran.ime)) return;
-    const h = BackHandler.addEventListener('hardwareBackPress', () => { naPocetnu(); return true; });
+    if (!['nalog', 'podesavanja', 'prijava', 'admin', 'klijenti', 'zarada', 'firma'].includes(ekran.ime)) return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => { nazad(); return true; });
     return () => h.remove();
-  }, [ekran.ime, naPocetnu]);
+  }, [ekran.ime, nazad]);
 
   const odjava = async () => {
     const token = korisnik?.token;
@@ -139,13 +160,28 @@ function Aplikacija() {
     (uuid: string, tip: TipBeleske) => idiNa({ ime: tip === 'posao' || tip === 'zakazano' ? 'obrazac' : 'beleska', uuid }),
     [idiNa]
   );
+  const naKlijente = useCallback(async () => { if (await smeProbu('klijenti')) idiNa({ ime: 'klijenti' }); }, [idiNa]);
+  const naZaradu = useCallback(async () => { if (await smeProbu('zarada')) idiNa({ ime: 'zarada' }); }, [idiNa]);
+  /** Posao ili termin za klijenta koji je otvoren, sa već upisanim podacima. */
+  const novoZaKlijenta = async (vrsta: 'posao' | 'zakazano', k?: Klijent) => {
+    const osnova = UGRADJENI.find(s => s.vrsta === vrsta)!.napravi(new Date());
+    const b = await StorageService.napraviZaKlijenta({
+      ...osnova,
+      ...(k && {
+        klijent_ime: k.ime === k.telefon ? '' : k.ime, klijent_telefon: k.telefon || null, lokacija: k.adresa,
+        ...(vrsta === 'zakazano' && k.ime !== k.telefon && { naslov: `Termin: ${k.ime}` }),
+        ...(k.pib || k.mb ? { meta: { ...osnova.meta, kupac: { pib: k.pib, mb: k.mb } } } : {})
+      })
+    });
+    idiNa({ ime: 'obrazac', uuid: b.uuid_lokalni, nov: true, nazad: ekranRef.current });
+  };
   const naNalog = useCallback(() => idiNa({ ime: 'nalog' }), [idiNa]);
   const naAdmin = useCallback(() => idiNa({ ime: 'admin' }), [idiNa]);
   const naPrijavu = useCallback(() => idiNa({ ime: 'prijava' }), [idiNa]);
 
   // Dodir na podsetnik otvara belešku, a ono što se upravo diktira se prvo sačuva
   const brava = useZakljucano();
-  const prijavaPaNazad = () => idiNa({ ime: 'prijava', povratak: ekran.ime === 'obrazac' || (ekran.ime === 'beleska' && ekran.uuid) ? ekran : undefined });
+  const prijavaPaNazad = () => idiNa({ ime: 'prijava', povratak: ekran.ime === 'obrazac' ? { ...ekran, nov: false } : ekran.ime === 'beleska' && ekran.uuid ? ekran : undefined });
   const izPrijave = (e?: Ekran) => (e ? idiNa(e) : naPocetnu());
   useEffect(() => { if (korisnik) SyncService.uskladiProbe(); }, [korisnik?.id]);
   const [cekaUuid, setCekaUuid] = useState<string | null>(null);
@@ -197,12 +233,24 @@ function Aplikacija() {
           onPodesavanja={() => idiNa({ ime: 'podesavanja' })}
           onPrijava={naPrijavu}
           onAdmin={() => idiNa({ ime: 'admin' })}
+          onKlijenti={naKlijente}
+          onZarada={naZaradu}
+          onFirma={() => idiNa({ ime: 'firma' })}
         />
       </View>
       {!naVrhu && (
         <View key={redni} style={[StyleSheet.absoluteFill, st.koren]}>
           {ekran.ime === 'beleska' && <BeleskaScreen uuid={ekran.uuid} snimaj={ekran.snimaj} onNazad={naPocetnu} />}
-          {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} />}
+          {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} nov={ekran.nov} korisnik={korisnik} onNazad={nazad} onFirma={() => idiNa({ ime: 'firma', nazad: { ...ekran, nov: false } })} />}
+          {ekran.ime === 'firma' && <FirmaScreen onNazad={nazad} />}
+          {ekran.ime === 'klijenti' && (
+            <KlijentiScreen
+              klijent={ekran.klijent} upit={ekran.upit} onNazad={nazad} onNovo={novoZaKlijenta}
+              onKlijent={(klijent, upit) => idiNa({ ime: 'klijenti', klijent, nazad: { ime: 'klijenti', upit } })}
+              onBeleska={b => idiNa({ ime: 'obrazac', uuid: b.uuid_lokalni, nazad: ekran })}
+            />
+          )}
+          {ekran.ime === 'zarada' && <ZaradaScreen izbor={ekran.izbor} onNazad={nazad} onBeleska={(b, izbor) => idiNa({ ime: 'obrazac', uuid: b.uuid_lokalni, nazad: { ime: 'zarada', izbor } })} />}
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}

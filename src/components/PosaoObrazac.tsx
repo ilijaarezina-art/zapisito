@@ -1,14 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Alert, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { dopuniPosao, parsirajTekst } from '../services/parser';
 import { podeliPdf } from '../services/datoteke';
 import { htmlPredracuna, nazivFajla } from '../services/dokumenti';
+import { Predracun, pozivNaBroj, proveriMb, proveriPib, sledeciBroj, VAZENJE, zauzetBroj } from '../services/firma';
 import { citajBroj, novaStavka } from '../services/pregled';
 import { LokalniPodsetnik, StavkaSpecifikacije, StorageService } from '../services/storage';
+import { naMapi, pozovi } from '../services/veze';
 import { VoiceService } from '../services/voiceService';
 import { ObrazacProps, Polje, PRIMER_POSLA } from '../screens/ObrazacScreen';
+import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
+import { PredloziKlijenata } from '../ui/Klijent';
 import { smeProbu, useProbe, uzProbu } from '../ui/probe';
 import { B, potvrdi, stilovi } from '../ui/tema';
 
@@ -50,11 +54,16 @@ function pocetneStavke(b: LokalniPodsetnik): Stavka[] {
 
 const cifra = (n: number) => n.toLocaleString('sr-RS');
 
-export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: ObrazacProps) {
+export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac, firma, onFirma, sve, nov }: ObrazacProps) {
   const [o, setO] = useState(() => ({
     naslov: beleska.naslov || beleska.opis_zadatka || '',
     valuta: beleska.valuta || ('RSD' as const),
-    pdv: beleska.obracunaj_pdv !== false,
+    pdv: beleska.obracunaj_pdv !== false && !(nov && firma.naziv && !firma.pdv),
+    ime: beleska.klijent_ime || '', telefon: beleska.klijent_telefon || '', adresa: beleska.lokacija || '',
+    kupac: beleska.meta?.kupac || { pib: '', mb: '' },
+    rok: beleska.rok_datum || null,
+    // Dok se predračun ne napravi, prazno znači: uzmi sledeći broj, današnji datum i uslove iz podataka firme
+    predracun: (beleska.meta?.predracun || null) as Partial<Predracun> | null,
     napomene: beleska.napomene || NAPOMENE,
     stavke: ((x: Stavka[]) => (x.length ? x : [stavka({})]))(pocetneStavke(beleska)) // prazna stavka pokazuje šta se upisuje
   }));
@@ -62,12 +71,18 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: Ob
   // Uvek najnovije stanje: govor stiže i dok se pravi PDF
   const oRef = useRef(o);
 
+  const [jeFirma, setJeFirma] = useState(!!(o.kupac.pib || o.kupac.mb));
+  const p = o.predracun;
+  const datumIzdavanja = p?.datum || new Date().toISOString();
+  const predlog = useMemo(() => sledeciBroj(sve.filter(b => b.uuid_lokalni !== beleska.uuid_lokalni), new Date(datumIzdavanja).getFullYear()), [sve, datumIzdavanja.slice(0, 4)]);
+
   const upisana = (s: Stavka) => !!s.opis.trim() || !!citajBroj(s.jed_cena);
   const zaCuvanje = (x: typeof o): Partial<LokalniPodsetnik> => {
     const iznos = x.stavke.reduce((z, s) => z + (Number(s.iznos) || 0), 0);
     const pdv_iznos = x.pdv ? Math.round(iznos * 0.2) : 0;
     return {
       naslov: x.naslov.trim(), valuta: x.valuta, napomene: x.napomene.trim(),
+      klijent_ime: x.ime.trim(), klijent_telefon: x.telefon.trim() || null, lokacija: x.adresa.trim(),
       stavke: x.stavke.filter(upisana).map((s, i) => ({ ...s, br: i + 1, valuta: x.valuta })),
       iznos, obracunaj_pdv: x.pdv, pdv_procenat: 20, pdv_iznos, ukupno_sa_pdv: iznos + pdv_iznos
     };
@@ -75,8 +90,20 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: Ob
   const promeni = (deo: Partial<typeof o>) => {
     oRef.current = { ...oRef.current, ...deo };
     setO(oRef.current);
-    onIzmena(zaCuvanje(oRef.current));
+    onIzmena({
+      ...zaCuvanje(oRef.current),
+      ...('rok' in deo ? { rok_datum: oRef.current.rok } : {}),
+      ...('kupac' in deo || 'predracun' in deo ? { meta: metaPosla() } : {})
+    });
   };
+  const metaPosla = () => {
+    const { kupac, predracun: x } = oRef.current;
+    return {
+      kupac: kupac.pib.trim() || kupac.mb.trim() ? { pib: kupac.pib.trim(), mb: kupac.mb.trim() } : null,
+      ...(x ? { predracun: { broj: (x.broj || '').trim(), datum: x.datum || '', vazi: x.vazi || firma.vazi, placanje: x.placanje ?? firma.placanje } } : {})
+    };
+  };
+  const promeniPredracun = (deo: Partial<Predracun>) => { if (greska) setGreska(null); promeni({ predracun: { ...oRef.current.predracun, ...deo } }); };
   const zbir = zaCuvanje(o);
 
   const izmeni = (id: string, deo: Partial<StavkaSpecifikacije>) => promeni({
@@ -121,12 +148,21 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: Ob
     if (bezNaziva) return upozori(bezNaziva.id, 'Ova stavka ima cenu, ali nema naziv. Upišite naziv.');
     const bezCene = stavke.find(s => s.opis.trim() && !citajBroj(s.jed_cena));
     if (bezCene && !(await potvrdi('Stavka nema cenu', `„${bezCene.opis.trim()}“ nema upisanu cenu. Napraviti predračun bez nje?`, 'Napravi'))) return;
+    if (!oRef.current.ime.trim() && !(await potvrdi('Klijent nije upisan', 'Na predračunu će mesto za kupca ostati prazno. Napraviti ga tako?', 'Napravi'))) return;
+    const najnovije = await StorageService.getSviPodsetnici();
+    const x = oRef.current.predracun;
+    const datum = x?.datum || new Date().toISOString();
+    const broj = (x?.broj || '').trim() || sledeciBroj(najnovije.filter(b => b.uuid_lokalni !== beleska.uuid_lokalni), new Date(datum).getFullYear());
+    const drugi = zauzetBroj(najnovije, broj, beleska.uuid_lokalni);
+    if (drugi && !(await potvrdi('Broj je već iskorišćen', `Predračun ${broj} već postoji za posao „${drugi.naslov || 'bez naziva'}“. Napraviti još jedan sa istim brojem?`, 'Napravi'))) return upozori('broj', 'Upišite drugi broj, ili obrišite ovaj da aplikacija sama uzme sledeći.');
     setGreska(null);
     setPraviPdf(true);
     try {
       await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u dokument
-      const posao = { ...beleska, ...zaCuvanje(oRef.current) };
-      await uzProbu('predracun', () => podeliPdf(htmlPredracuna(posao, korisnik?.ime || korisnik?.korisnicko_ime || ''), nazivFajla(posao, 'pdf')), beleska.uuid_lokalni);
+      // Od sada je broj njegov, i kad se PDF pravi ponovo
+      promeni({ predracun: { ...oRef.current.predracun, broj, datum } });
+      const posao = { ...beleska, ...zaCuvanje(oRef.current), rok_datum: oRef.current.rok, meta: { ...beleska.meta, ...metaPosla() } };
+      await uzProbu('predracun', () => podeliPdf(htmlPredracuna(posao, firma, korisnik?.ime || korisnik?.korisnicko_ime || ''), nazivFajla({ ...posao, naslov: `Predračun ${pozivNaBroj(broj)} ${posao.naslov}` }, 'pdf')), beleska.uuid_lokalni);
     } catch (e: any) {
       Alert.alert('PDF nije napravljen', e?.message || 'Pokušajte ponovo.');
     } finally {
@@ -147,7 +183,34 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: Ob
 
   return (
     <View style={{ gap: 22 }}>
-      <Polje naziv="Naziv posla" greska={greska?.gde === 'naslov' ? greska.tekst : undefined} unosRef={r => { poljaNaziva.current.naslov = r; }} value={o.naslov} onChangeText={naslov => { if (greska) setGreska(null); promeni({ naslov }); }} placeholder="Na primer: Kupatilo, Petrović" />
+      <Polje naziv="Naziv posla" greska={greska?.gde === 'naslov' ? greska.tekst : undefined} unosRef={r => { poljaNaziva.current.naslov = r; }} value={o.naslov} onChangeText={naslov => { if (greska) setGreska(null); promeni({ naslov }); }} placeholder="Na primer: Kupatilo" />
+
+      <View style={{ gap: 12 }}>
+        <Text style={st.podnaslov} accessibilityRole="header">Klijent</Text>
+        <Polje naziv="Ime i prezime, ili naziv firme" value={o.ime} onChangeText={ime => promeni({ ime })} placeholder="Na primer: Jovan Petrović" />
+        <PredloziKlijenata sve={sve} upit={o.ime} onIzaberi={k => {
+          promeni({ ime: k.ime, telefon: k.telefon || o.telefon, adresa: k.adresa || o.adresa, ...(k.pib || k.mb ? { kupac: { pib: k.pib, mb: k.mb } } : {}) });
+          if (k.pib || k.mb) setJeFirma(true);
+        }} />
+        <View style={st.saDugmetom}>
+          <Polje naziv="Telefon" value={o.telefon} onChangeText={telefon => promeni({ telefon })} keyboardType="phone-pad" placeholder="Na primer: 064 123 4567" style={{ flex: 1 }} />
+          {!!o.telefon.trim() && <Dugme tekst="Pozovi" vrsta="sporedno" onPress={() => pozovi(o.telefon)} />}
+        </View>
+        <View style={st.saDugmetom}>
+          <Polje naziv="Adresa" value={o.adresa} onChangeText={adresa => promeni({ adresa })} placeholder="Na primer: Karađorđeva 15, Smederevo" style={{ flex: 1 }} />
+          {!!o.adresa.trim() && <Dugme tekst="Na mapi" vrsta="sporedno" onPress={() => naMapi(o.adresa)} />}
+        </View>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: jeFirma }} onPress={() => { setJeFirma(!jeFirma); if (jeFirma && (o.kupac.pib || o.kupac.mb)) promeni({ kupac: { pib: '', mb: '' } }); }} style={[st.red, { minHeight: 44 }]}>
+          <View style={[st.kucica, jeFirma && st.kucicaIma]}>{jeFirma && <Ikona naziv="kvaka" velicina={16} boja={B.naAkcentu} />}</View>
+          <Text style={st.zbirTekst}>Klijent je firma, upiši PIB</Text>
+        </Pressable>
+        {jeFirma && (
+          <View style={st.dvaPolja}>
+            <Polje naziv="PIB klijenta" value={o.kupac.pib} onChangeText={pib => promeni({ kupac: { ...o.kupac, pib } })} keyboardType="number-pad" placeholder="9 cifara" greska={o.kupac.pib.replace(/\D/g, '').length > 8 ? proveriPib(o.kupac.pib) : undefined} style={st.polaPolja} />
+            <Polje naziv="Matični broj klijenta" value={o.kupac.mb} onChangeText={mb => promeni({ kupac: { ...o.kupac, mb } })} keyboardType="number-pad" placeholder="8 cifara" greska={o.kupac.mb.replace(/\D/g, '').length > 7 ? proveriMb(o.kupac.mb) : undefined} style={st.polaPolja} />
+          </View>
+        )}
+      </View>
 
       <View style={{ gap: 10 }}>
         <Text style={st.podnaslov} accessibilityRole="header">Materijal i radovi</Text>
@@ -191,7 +254,33 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: Ob
           </View>
           <Text style={st.zbirTekst}>{cifra(zbir.pdv_iznos!)} {o.valuta}</Text>
         </Pressable>
+        {o.pdv && !!firma.naziv && !firma.pdv && <Text style={st.greska}>U podacima firme piše da niste u sistemu PDV-a. Isključite PDV na ovom poslu.</Text>}
         <View style={st.zbirRed}><Text style={st.ukupno}>Ukupno</Text><Text style={st.ukupno}>{cifra(zbir.ukupno_sa_pdv!)} {o.valuta}</Text></View>
+      </View>
+
+      <View style={{ gap: 14 }}>
+        <Text style={st.podnaslov} accessibilityRole="header">Predračun</Text>
+        <View style={st.stavka}>
+          <Text style={st.nazivPolja}>Vaša firma u zaglavlju</Text>
+          <View style={st.firma}>
+            {!!firma.logo && <View style={st.okvirLogoa}><Image source={{ uri: firma.logo }} style={st.logo} resizeMode="contain" accessibilityLabel="Logo firme" /></View>}
+            <Text style={[st.pomoc, { flexGrow: 1, flexShrink: 1, flexBasis: 160 }]}>{firma.naziv.trim() ? [firma.naziv, firma.mesto, firma.pib && `PIB ${firma.pib}`].filter(Boolean).join(', ') : 'Još nije upisana. Dodajte logo, adresu, PIB i tekući račun, samo jednom.'}</Text>
+            <Dugme tekst={firma.naziv.trim() ? 'Izmeni' : 'Upiši podatke firme'} vrsta="sporedno" onPress={onFirma} />
+          </View>
+        </View>
+        <View style={st.dvaPolja}>
+          <Polje naziv="Broj predračuna" unosRef={r => { poljaNaziva.current.broj = r; }} greska={greska?.gde === 'broj' ? greska.tekst : undefined} value={p?.broj || ''} onChangeText={broj => promeniPredracun({ broj })} placeholder={`${predlog}, upisuje se sam`} style={st.polaPolja} />
+          <BiracVremena naziv="Datum izdavanja" vrsta="date" vrednost={new Date(datumIzdavanja)} onPromena={d => promeniPredracun({ datum: d ? d.toISOString() : '' })} style={st.polaPolja} />
+        </View>
+        <View style={{ gap: 8 }}>
+          <Text style={st.nazivPolja}>Koliko dana važi</Text>
+          <View style={st.dugmad}>{VAZENJE.map(n => <Cip key={n} tekst={`${n} dana`} aktivan={(p?.vazi || firma.vazi) === n} onPress={() => promeniPredracun({ vazi: n })} />)}</View>
+        </View>
+        <View style={st.saDugmetom}>
+          <BiracVremena naziv="Rok završetka posla, ako je dogovoren" vrsta="date" vrednost={o.rok ? new Date(o.rok) : null} onPromena={d => promeni({ rok: d ? d.toISOString() : null })} style={{ flex: 1, minWidth: 0 }} />
+          {!!o.rok && <Dugme tekst="Ukloni" vrsta="sporedno" onPress={() => promeni({ rok: null })} />}
+        </View>
+        <Polje naziv="Kako se plaća" value={p?.placanje ?? firma.placanje} onChangeText={placanje => promeniPredracun({ placanje })} placeholder="Na primer: avans 50%, ostatak po završetku" />
       </View>
 
       <Polje naziv="Napomene za klijenta" value={o.napomene} onChangeText={napomene => promeni({ napomene })} multiline />
@@ -212,6 +301,12 @@ const st = stilovi(() => ({
   nazivPolja: { fontSize: 14, fontWeight: '600', color: B.tekst },
   malo: { width: '100%', height: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 10, backgroundColor: B.podloga, paddingHorizontal: 10, fontSize: 16, color: B.tekst },
   iznos: { fontSize: 17, fontWeight: '700', color: B.tekst, textAlign: 'right' },
+  saDugmetom: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  dvaPolja: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  polaPolja: { flexGrow: 1, flexBasis: 200, minWidth: 0 },
+  firma: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  okvirLogoa: { backgroundColor: B.papir, borderRadius: 8, borderWidth: 1, borderColor: B.linija, padding: 6 },
+  logo: { width: 96, height: 44 },
   dugmad: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   katalog: { flexGrow: 0, marginHorizontal: -16 },
   katalogRed: { gap: 8, paddingHorizontal: 16, paddingVertical: 4 },

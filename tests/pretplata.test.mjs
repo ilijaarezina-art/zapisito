@@ -51,7 +51,7 @@ test('pravila: besplatno, probe ili pretplata', () => {
   assert.equal(smeUzProbu(mnogo, -1), true); assert.equal(opisProbe('pdf', ostaloProba(mnogo, -1)), '');
   assert.equal(smeUzProbu(['a'], 0, 'a'), false); // super admin je zakljucao: ni ranija proba vise ne vazi
   for (const k of PROBE) {
-    assert.deepEqual([-1, 0, 1, 100].map(n => ispravnoPravilo(k, n)), [true, true, k !== 'server', k !== 'server'], k);
+    assert.deepEqual([-1, 0, 1, 100].map(n => ispravnoPravilo(k, n)), [true, true, imaProbe(k), imaProbe(k)], k);
     for (const n of [-2, 101, 1.5, '5', null, undefined, NaN]) assert.equal(ispravnoPravilo(k, n), false);
     for (const n of [1, 3, 5]) if (imaProbe(k)) assert.match(opisProbe(k, n), new RegExp(`^Još ${n} [a-zčćšđž]{4}`));
   }

@@ -159,3 +159,12 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Podsetnik iz govora razume i tačan datum („podseti me 15. marta u 10“).
 - `services/dokumenti.ts` ima stalan izgled PDF-a za svaku vrstu: beleška, zapisnik, lista, nabavka, termin i predračun. Svaka stavka je u svom redu. Format je A4 i na telefonu.
 - Moduli koji se testiraju uvoze jedan drugog sa nastavkom `.ts`, da bi radili i u `node --test`.
+
+## 1.0.40: predračun, klijenti i zarada
+
+- `FirmaScreen` („Podaci firme“ u meniju i na poslu): logo, naziv, adresa, PIB, matični broj, PDV, tekući račun, kontakt, važenje, plaćanje, potpisnik. `services/firma.ts` proverava kontrolne cifre PIB-a i računa, ali ne sprečava čuvanje.
+- Podaci firme su poseban zapis po nalogu na uređaju (`zapisito_firma_v1_*`) i jedan red u tabeli `firme`. Akcija `firma`; `sync` vraća `firma_izmenjeno`. Važi poslednja izmena. Na server idu po istom pravilu kao beleške, i ulaze u rezervnu kopiju. Logo se smanjuje na uređaju (`expo-image-manipulator`), najviše 300.000 znakova.
+- Predračun: `meta.predracun` (broj, datum, važenje, plaćanje) i `meta.kupac` (PIB, matični broj). Broj oblika 5/2026 se dodeljuje kad se PDF prvi put napravi i posle se ne menja sam.
+- `services/klijenti.ts`: klijenti se skupljaju iz poslova i termina, po telefonu pa po imenu. Isto ime sa dva telefona su dva klijenta. Tu je i `zarada` po mesecima.
+- Pravila `klijenti` i `zarada` su samo „Besplatno“ ili „Pretplata“, bez proba, početno uz pretplatu.
+- Ekran može da ima `nazad`: posao otvoren iz klijenta ili zarade vraća se tamo, i dugmetom u pregledaču.

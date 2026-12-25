@@ -33,6 +33,9 @@ interface Props {
   onPodesavanja: () => void;
   onPrijava: () => void;
   onAdmin: () => void;
+  onKlijenti: () => void;
+  onZarada: () => void;
+  onFirma: () => void;
 }
 
 /** Koliko beležaka kategorija prikazuje pre dugmeta „Prikaži sve“. */
@@ -367,6 +370,9 @@ export default function PocetnaScreen(p: Props) {
         <PanelAkcija
           naslov="ZapišiTo" onZatvori={zatvoriPanel}
           akcije={[
+            { naziv: 'Klijenti', opis: 'Poslovi, termini i dugovanja', ikona: 'ljudi', onPress: p.onKlijenti },
+            { naziv: 'Zarada', opis: 'Naplaćeno i na čekanju, po mesecima', ikona: 'grafikon', onPress: p.onZarada },
+            { naziv: 'Podaci firme', opis: 'Logo i zaglavlje predračuna', ikona: 'radnja', onPress: p.onFirma },
             { naziv: 'Arhiva', ikona: 'arhiva', onPress: () => idiNa('arhiva') },
             { naziv: 'Korpa', ikona: 'korpa', onPress: () => idiNa('korpa') },
             { naziv: 'Nalog i pretplata', ikona: 'nalog', onPress: p.onNalog },
@@ -392,7 +398,7 @@ export default function PocetnaScreen(p: Props) {
         />
       )}
       {panel?.vrsta === 'naplata' && naplata.poslovi.length > 0 && (
-        <PanelNaplate poslovi={naplata.poslovi} onOtvori={otvori} onNaplaceno={b => naplati(b, true)} onZatvori={zatvoriPanel} />
+        <PanelNaplate poslovi={naplata.poslovi} onOtvori={otvori} onNaplaceno={b => naplati(b, true)} onZarada={p.onZarada} onZatvori={zatvoriPanel} />
       )}
       {panel?.vrsta === 'akcije' && izabrana && (
         <PanelAkcija naslov={izabrana.naslov || izabrana.stavke?.[0]?.opis || 'Beleška'} akcije={akcijeZa(izabrana)} onZatvori={zatvoriPanel} />

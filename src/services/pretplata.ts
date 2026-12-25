@@ -24,7 +24,7 @@ function oblik(n: number, jedan: string, dva: string, pet: string): string {
 // ---------------- Pravila: šta je besplatno, a šta se naplaćuje ----------------
 
 /** Sve što super admin može da podesi, svaka stavka za sebe. */
-export type Proba = 'beleska' | 'zapisnik' | 'lista' | 'nabavka' | 'posao' | 'zakazano' | 'slanje' | 'pdf' | 'predracun' | 'podsetnici' | 'sabloni' | 'kopija' | 'server';
+export type Proba = 'beleska' | 'zapisnik' | 'lista' | 'nabavka' | 'posao' | 'zakazano' | 'slanje' | 'pdf' | 'predracun' | 'podsetnici' | 'sabloni' | 'kopija' | 'server' | 'klijenti' | 'zarada';
 /** Pravilo je broj: -1 je besplatno bez ograničenja, 0 je samo uz pretplatu, a 1 do 100 je broj besplatnih proba. */
 export type Pravila = Record<Proba, number>;
 export const BESPLATNO = -1;
@@ -35,11 +35,13 @@ export const NAJVISE_PROBA = 100;
 /** Važi dok server ne odgovori. Iste vrednosti su i u api.php. */
 export const pocetneProbe = (): Pravila => ({
   beleska: BESPLATNO, zapisnik: BESPLATNO, lista: BESPLATNO, nabavka: BESPLATNO, posao: POCETNO_PROBA, zakazano: POCETNO_PROBA,
-  slanje: POCETNO_PROBA, pdf: POCETNO_PROBA, predracun: UZ_PRETPLATU, podsetnici: BESPLATNO, sabloni: BESPLATNO, kopija: BESPLATNO, server: UZ_PRETPLATU
+  slanje: POCETNO_PROBA, pdf: POCETNO_PROBA, predracun: UZ_PRETPLATU, podsetnici: BESPLATNO, sabloni: BESPLATNO, kopija: BESPLATNO, server: UZ_PRETPLATU,
+  klijenti: UZ_PRETPLATU, zarada: UZ_PRETPLATU
 });
 export const PROBE = Object.keys(pocetneProbe()) as Proba[];
-/** Čuvanje na serveru je uključeno ili nije, pa probe tu nemaju smisla. */
-export const imaProbe = (k: Proba) => k !== 'server';
+/** Ovo je uključeno ili nije, pa probe tu nemaju smisla. */
+const BEZ_PROBA: Proba[] = ['server', 'klijenti', 'zarada'];
+export const imaProbe = (k: Proba) => !BEZ_PROBA.includes(k);
 export const ispravnoPravilo = (k: Proba, n: unknown): n is number =>
   Number.isInteger(n) && (n as number) >= BESPLATNO && (n as number) <= (imaProbe(k) ? NAJVISE_PROBA : UZ_PRETPLATU);
 /** Ispravna pravila iz odgovora servera ili sa uređaja; za ostalo ostaje dosadašnje. */
@@ -61,8 +63,14 @@ export const MOGUCNOSTI: { grupa: string; stavke: Mogucnost[] }[] = [
   {
     grupa: 'Slanje i štampa', stavke: [
       { naziv: 'Slanje beleške ili spiska drugima (Viber, WhatsApp, mejl)', kljuc: 'slanje', proba: 'jedno slanje' },
-      { naziv: 'Beleška ili spisak kao PDF, za štampu ili slanje', kljuc: 'pdf', proba: 'jedan PDF' },
-      { naziv: 'Predračun za klijenta u PDF-u, sa cenama i PDV-om', kljuc: 'predracun', proba: 'predračun za jedan posao' }
+      { naziv: 'Beleška ili spisak kao PDF, za štampu ili slanje', kljuc: 'pdf', proba: 'jedan PDF' }
+    ]
+  },
+  {
+    grupa: 'Za majstore i firme', stavke: [
+      { naziv: 'Predračun u PDF-u, sa logom i podacima vaše firme', kljuc: 'predracun', proba: 'predračun za jedan posao' },
+      { naziv: 'Klijenti na jednom mestu, sa poslovima, terminima i dugovanjima', kljuc: 'klijenti' },
+      { naziv: 'Zarada po mesecima, naplaćeno i ono što se čeka', kljuc: 'zarada' }
     ]
   },
   {
@@ -118,10 +126,12 @@ const TEKST: Record<Proba, { broj: [string, string, string]; naslov: string; ost
   zakazano: { broj: ['termin', 'termina', 'termina'], naslov: 'Popunjavanje termina govorom je deo pretplate', ostaje: 'Termin i dalje možete da kucate, bez ograničenja.' },
   slanje: { broj: ['besplatno slanje', 'besplatna slanja', 'besplatnih slanja'], naslov: 'Slanje drugima je deo pretplate', ostaje: 'Beleška ostaje sačuvana i možete da je menjate kao i do sada.' },
   pdf: { broj: ['besplatan PDF', 'besplatna PDF-a', 'besplatnih PDF-ova'], naslov: 'Pravljenje PDF-a je deo pretplate', ostaje: 'Beleška ostaje sačuvana i možete da je menjate kao i do sada.' },
-  predracun: { broj: ['besplatan predračun', 'besplatna predračuna', 'besplatnih predračuna'], naslov: 'Predračun u PDF-u je deo pretplate', ostaje: 'Klijentu šaljete uredan predračun sa stavkama, PDV-om i ukupnim iznosom. Posao je već sačuvan.' },
+  predracun: { broj: ['besplatan predračun', 'besplatna predračuna', 'besplatnih predračuna'], naslov: 'Predračun u PDF-u je deo pretplate', ostaje: 'Klijentu šaljete uredan predračun sa logom i podacima vaše firme, stavkama i PDV-om. Posao je već sačuvan.' },
   podsetnici: { broj: ['besplatan podsetnik', 'besplatna podsetnika', 'besplatnih podsetnika'], naslov: 'Podsetnici su deo pretplate', ostaje: 'Podsetnici koje ste već postavili stižu kao i do sada.' },
   sabloni: { broj: ['besplatna beleška iz šablona', 'besplatne beleške iz šablona', 'besplatnih beležaka iz šablona'], naslov: 'Moji šabloni su deo pretplate', ostaje: 'Šabloni koje ste sačuvali ostaju u aplikaciji.' },
   kopija: { broj: ['besplatan fajl', 'besplatna fajla', 'besplatnih fajlova'], naslov: 'Rezervna kopija je deo pretplate', ostaje: 'Beleške ostaju na uređaju, a kopiju koju već imate možete da vratite kad god želite.' },
+  klijenti: { broj: ['', '', ''], naslov: 'Pregled klijenata je deo pretplate', ostaje: 'Za svakog klijenta vidite poslove, termine i dugovanja, uz dugmad za poziv i navigaciju. Poslovi i termini ostaju među beleškama.' },
+  zarada: { broj: ['', '', ''], naslov: 'Pregled zarade je deo pretplate', ostaje: 'Vidite koliko je naplaćeno i koliko se još čeka, po mesecima. Poslovi ostaju među beleškama.' },
   server: { broj: ['', '', ''], naslov: 'Čuvanje na serveru je deo pretplate', ostaje: 'Beleške ostaju sačuvane na ovom uređaju.' }
 };
 const zaGovor = (k: Proba) => MOGUCNOSTI[1].stavke.some(m => m.kljuc === k);
@@ -179,7 +189,7 @@ export function ponudaPretplate(
     return { naslov: 'Pretplata je istekla', tekst: 'Nove beleške se više ne čuvaju na serveru. Ono što je već tamo ostaje sačuvano.' };
   }
   if (broj.poslova > 0 && pravila.predracun !== BESPLATNO) {
-    return { naslov: 'Pošaljite klijentu predračun u PDF-u', tekst: 'Uz pretplatu od posla dobijate uredan predračun sa stavkama, PDV-om i ukupnim iznosom.' };
+    return { naslov: 'Pošaljite klijentu predračun u PDF-u', tekst: 'Uz pretplatu od posla dobijate uredan predračun sa logom i podacima firme, stavkama i PDV-om.' };
   }
   if (naServeru) return null;
   return { naslov: 'Iste beleške na telefonu i računaru', tekst: 'Uz pretplatu se beleške same čuvaju na serveru, pa ostaju vaše i kad promenite telefon.' };

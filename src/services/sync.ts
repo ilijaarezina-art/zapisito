@@ -99,6 +99,17 @@ async function uskladiProbe(odmah: boolean, krug = 1): Promise<IshodProba> {
   return sada && imaNeposlatih(sada) && krug < 3 ? uskladiProbe(true, krug + 1) : 'ok';
 }
 
+/** Podaci firme idu na server po istom pravilu kao beleške. Ako server za njih još ne zna, ostaju na uređaju. */
+async function uskladiFirmu(korisnikId: number, token: string, naServeru: unknown) {
+  if (typeof naServeru !== 'number') return;
+  const moja = await StorageService.getSacuvanaFirma(korisnikId);
+  const saljem = !!moja && !moja.poslato && (naServeru > 0 || (await StorageService.cuvaNaServeru()));
+  if (!saljem && (!naServeru || naServeru === moja?.izmenjeno)) return;
+  const r = await posalji('firma', token, saljem ? { podaci: moja!.podaci, izmenjeno: moja!.izmenjeno } : {});
+  const d = await r.json().catch(() => null);
+  if (r.ok && d?.firma?.podaci) await StorageService.primeniFirmu(korisnikId, d.firma, moja?.izmenjeno || 0);
+}
+
 async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhronizacije> {
   try {
     const korisnik = await StorageService.getKorisnik();
@@ -148,6 +159,7 @@ async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhron
         poslednja_sinhronizacija: podaci.licenca.server_vreme || new Date().toISOString()
       });
     }
+    if (!podaci.potrebna_prijava) await uskladiFirmu(korisnik.id, korisnik.token, podaci.firma_izmenjeno).catch(() => {});
     if (podaci.potrebna_prijava) {
       return { uspeh: false, poruka: 'Prijavite se ponovo da bi se beleške čuvale na serveru.', potrebnaPrijava: true };
     }

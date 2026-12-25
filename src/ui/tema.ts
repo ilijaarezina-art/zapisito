@@ -21,7 +21,11 @@ const SVETLA = {
   oznaka: 'rgba(20,33,28,0.06)',
   zastor: 'rgba(20,33,28,0.45)',
   podignuto: 'rgba(255,255,255,0.92)',
-  traka: '#14211C'
+  traka: '#14211C',
+  /** Trake u pregledu zarade. Provereno da se razlikuju i kod slabijeg razlikovanja boja, uz natpis pored. */
+  naplaceno: '#047857',
+  ceka: '#C2620A',
+  papir: '#FFFFFF'
 };
 type Paleta = typeof SVETLA;
 const TAMNA: Paleta = {
@@ -41,7 +45,10 @@ const TAMNA: Paleta = {
   oznaka: 'rgba(232,239,236,0.08)',
   zastor: 'rgba(0,0,0,0.6)',
   podignuto: 'rgba(44,57,52,0.96)',
-  traka: '#34433D'
+  traka: '#34433D',
+  naplaceno: '#1FA878',
+  ceka: '#D98324',
+  papir: '#FFFFFF'
 };
 
 /** Pozadine koje korisnik bira. Menjaju samo ono što se razlikuje od osnovne. */

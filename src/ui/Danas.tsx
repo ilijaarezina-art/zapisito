@@ -13,7 +13,7 @@ import { B, stilovi } from './tema';
 
 const DANI = ['nedelja', 'ponedeljak', 'utorak', 'sreda', 'četvrtak', 'petak', 'subota'];
 const NAJVISE = 4;
-const naslovBeleske = (b: LokalniPodsetnik) => b.naslov || b.klijent_ime || b.stavke?.find(s => s.opis.trim())?.opis || b.opis_zadatka || IZGLED[kategorija(b)].naziv;
+export const naslovBeleske = (b: LokalniPodsetnik) => b.naslov || b.klijent_ime || b.stavke?.find(s => s.opis.trim())?.opis || b.opis_zadatka || IZGLED[kategorija(b)].naziv;
 
 /** Pregled dana na vrhu početnog ekrana. Kad nema ničega, ne zauzima mesto. */
 export function Danas({ stavke, naplata, sada, onOtvori, onNaplata }: {
@@ -64,8 +64,8 @@ export function Danas({ stavke, naplata, sada, onOtvori, onNaplata }: {
   );
 }
 
-export function PanelNaplate({ poslovi, onOtvori, onNaplaceno, onZatvori }: {
-  poslovi: LokalniPodsetnik[]; onOtvori: (b: LokalniPodsetnik) => void; onNaplaceno: (b: LokalniPodsetnik) => void; onZatvori: () => void;
+export function PanelNaplate({ poslovi, onOtvori, onNaplaceno, onZarada, onZatvori }: {
+  onZarada: () => void; poslovi: LokalniPodsetnik[]; onOtvori: (b: LokalniPodsetnik) => void; onNaplaceno: (b: LokalniPodsetnik) => void; onZatvori: () => void;
 }) {
   return (
     <Panel naslov="Za naplatu" onZatvori={onZatvori}>
@@ -79,6 +79,7 @@ export function PanelNaplate({ poslovi, onOtvori, onNaplaceno, onZatvori }: {
           <Dugme tekst="Naplaćeno" vrsta="sporedno" onPress={() => onNaplaceno(b)} />
         </View>
       ))}
+      <Dugme tekst="Zarada po mesecima" vrsta="sporedno" onPress={() => { onZatvori(); onZarada(); }} style={{ marginTop: 10 }} />
     </Panel>
   );
 }

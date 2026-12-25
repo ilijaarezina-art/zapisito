@@ -109,10 +109,11 @@ function osigurajTabelePrijave($pdo) {
 function obrisiNalogIzBaze($pdo, int $id): void {
     osigurajKolonePodsetnici($pdo);
     osigurajTabeluProba($pdo);
+    osigurajTabeluFirmi($pdo);
     osigurajTabelePrijave($pdo);
     $pdo->beginTransaction();
     try {
-        foreach (['podsetnici', 'obrisane', 'iskoriscene_probe'] as $tabela) {
+        foreach (['podsetnici', 'obrisane', 'iskoriscene_probe', 'firme'] as $tabela) {
             $pdo->prepare("DELETE FROM $tabela WHERE korisnik_id = ?")->execute([$id]);
         }
         $pdo->prepare("UPDATE sesije SET korisnik_id = 0 WHERE korisnik_id = ?")->execute([$id]);
@@ -190,12 +191,15 @@ const NAJVISE_PROBA = 100;
  */
 const POCETNA_PRAVILA = [
     'beleska' => -1, 'zapisnik' => -1, 'lista' => -1, 'nabavka' => -1, 'posao' => POCETNO_PROBA, 'zakazano' => POCETNO_PROBA,
-    'slanje' => POCETNO_PROBA, 'pdf' => POCETNO_PROBA, 'predracun' => 0, 'podsetnici' => -1, 'sabloni' => -1, 'kopija' => -1, 'server' => 0
+    'slanje' => POCETNO_PROBA, 'pdf' => POCETNO_PROBA, 'predracun' => 0, 'podsetnici' => -1, 'sabloni' => -1, 'kopija' => -1, 'server' => 0,
+    'klijenti' => 0, 'zarada' => 0
 ];
 
+/** Uključeno ili nije: probe tu ne postoje. */
+const BEZ_PROBA = ['server', 'klijenti', 'zarada'];
+
 function ispravnoPravilo($vrsta, $broj): bool {
-    // Čuvanje na serveru je uključeno ili nije, probe tu ne postoje
-    return is_string($vrsta) && isset(POCETNA_PRAVILA[$vrsta]) && is_int($broj) && $broj >= -1 && $broj <= ($vrsta === 'server' ? 0 : NAJVISE_PROBA);
+    return is_string($vrsta) && isset(POCETNA_PRAVILA[$vrsta]) && is_int($broj) && $broj >= -1 && $broj <= (in_array($vrsta, BEZ_PROBA, true) ? 0 : NAJVISE_PROBA);
 }
 
 /** Podešavanja koja važe za sve korisnike. Dok ih administrator ne promeni, tabela ne mora ni da postoji. */
@@ -284,11 +288,32 @@ function osigurajTabeluProba($pdo) {
 /** Oznake iskorišćenih proba, za svaku stavku posebno. */
 function probeKorisnika($pdo, int $korisnikId): array {
     $probe = array_fill_keys(array_keys(POCETNA_PRAVILA), []);
-    unset($probe['server']);
+    foreach (BEZ_PROBA as $k) unset($probe[$k]);
     $st = $pdo->prepare("SELECT stavka, oznaka FROM iskoriscene_probe WHERE korisnik_id = ? ORDER BY vreme");
     $st->execute([$korisnikId]);
     foreach ($st->fetchAll() as $r) if (isset($probe[$r['stavka']])) $probe[$r['stavka']][] = $r['oznaka'];
     return $probe;
+}
+
+/** Podaci firme za zaglavlje predračuna, jedan red po nalogu. Vreme izmene je u milisekundama. */
+const NAJVECI_LOGO = 300000;
+function osigurajTabeluFirmi($pdo) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS firme (
+        korisnik_id INT UNSIGNED NOT NULL PRIMARY KEY,
+        podaci MEDIUMTEXT NOT NULL,
+        izmenjeno BIGINT UNSIGNED NOT NULL
+    )");
+}
+
+/** Samo poznata polja ispravnog tipa. Logo je slika upisana u tekst, nikad adresa. */
+function cistaFirma(array $x): array {
+    $f = [];
+    foreach (['naziv', 'adresa', 'mesto', 'pib', 'mb', 'racun', 'banka', 'telefon', 'email', 'sajt', 'potpisnik', 'placanje'] as $k) $f[$k] = cistTekst($x[$k] ?? '', 300);
+    $logo = $x['logo'] ?? '';
+    $f['logo'] = is_string($logo) && strlen($logo) <= NAJVECI_LOGO && preg_match('#^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]++={0,2}$#D', $logo) ? $logo : '';
+    $f['pdv'] = ($x['pdv'] ?? true) === true;
+    $f['vazi'] = in_array($x['vazi'] ?? 15, [7, 15, 30], true) ? $x['vazi'] ?? 15 : 15;
+    return $f;
 }
 
 /** Greške koje aplikacije same prijavljuju. Ista greška je jedan red sa brojem ponavljanja. */
@@ -405,6 +430,33 @@ switch ($action) {
             }
         }
         echo json_encode(["status" => "success", "probe" => probeKorisnika($pdo, $userId)]);
+        break;
+
+    // ----------------------------------------------------
+    // PODACI FIRME: uređaj šalje svoju izmenu, a dobija ono što važi. Važi poslednja izmena.
+    // ----------------------------------------------------
+    case 'firma':
+        $user = zahtevajPrijavu($pdo);
+        $userId = (int)$user['id'];
+        osigurajTabeluFirmi($pdo);
+        $st = $pdo->prepare("SELECT podaci, izmenjeno FROM firme WHERE korisnik_id = ?");
+        $st->execute([$userId]);
+        $red = $st->fetch();
+        if (isset($input['podaci'])) {
+            if (!is_array($input['podaci']) || !is_int($input['izmenjeno'] ?? null) || $input['izmenjeno'] < 1) odgovoriGreskom(400, 'Neispravni podaci firme.');
+            $istek = $user['token_expires_at'] ? new DateTime($user['token_expires_at']) : null;
+            $pretplata = $user['token_active'] == 1 && $istek && $istek > new DateTime();
+            // Isto pravilo kao za beleške: novo uz pretplatu, a izmena onoga što je već ovde uvek
+            if (!$red && !$pretplata && podesavanjaAplikacije($pdo)['probe']['server'] !== -1) odgovoriGreskom(403, 'Čuvanje na serveru je deo pretplate.');
+            // Uređaj sa pogrešnim satom ne sme zauvek da blokira izmene sa drugih
+            $izmenjeno = min($input['izmenjeno'], (int)(microtime(true) * 1000) + 60000);
+            if (!$red || $izmenjeno >= (int)$red['izmenjeno']) {
+                $podaci = json_encode(cistaFirma($input['podaci']), JSON_UNESCAPED_UNICODE);
+                $pdo->prepare("REPLACE INTO firme (korisnik_id, podaci, izmenjeno) VALUES (?, ?, ?)")->execute([$userId, $podaci, $izmenjeno]);
+                $red = ['podaci' => $podaci, 'izmenjeno' => $izmenjeno];
+            }
+        }
+        echo json_encode(["status" => "success", "firma" => $red ? ["podaci" => json_decode($red['podaci'], true), "izmenjeno" => (int)$red['izmenjeno']] : null], JSON_UNESCAPED_UNICODE);
         break;
 
     case 'admin_vrati_probe':
@@ -931,8 +983,12 @@ switch ($action) {
 
         $stObrisane = $pdo->prepare("SELECT uuid_lokalni FROM obrisane WHERE korisnik_id = ?");
         $stObrisane->execute([$userId]);
+        osigurajTabeluFirmi($pdo);
+        $stFirma = $pdo->prepare("SELECT izmenjeno FROM firme WHERE korisnik_id = ?");
+        $stFirma->execute([$userId]);
 
         echo json_encode([
+            "firma_izmenjeno" => (int)$stFirma->fetchColumn(),
             "status" => "success",
             "snimljeni_uuid" => $snimljeni,
             "server_podsetnici" => $formatiraniPodsetnici,

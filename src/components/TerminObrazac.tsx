@@ -1,18 +1,20 @@
 import React, { useRef, useState } from 'react';
-import { Linking, Platform, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { posaljiPoruku } from '../services/deljenje';
 import { dopuniTermin } from '../services/parser';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { ObrazacProps, Polje, PRIMER_TERMINA } from '../screens/ObrazacScreen';
 import { podesavanja } from '../services/podesavanja';
+import { naMapi, pozovi } from '../services/veze';
 import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme } from '../ui/Dugmad';
+import { PredloziKlijenata } from '../ui/Klijent';
 import { uzProbu } from '../ui/probe';
 import { B, stilovi } from '../ui/tema';
 
 const DANI = ['Danas', 'Sutra', 'Prekosutra'];
 
-export default function TerminObrazac({ beleska, onIzmena, onPodsetnik, primac }: ObrazacProps) {
+export default function TerminObrazac({ beleska, onIzmena, onPodsetnik, primac, sve }: ObrazacProps) {
   const [p, setP] = useState({
     klijent_ime: beleska.klijent_ime || '',
     klijent_telefon: beleska.klijent_telefon || '',
@@ -53,15 +55,11 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik, primac }
   };
   const podsetnik = opisPodsetnika({ ...beleska, rok_datum: p.rok_datum });
 
-  const mapa = () => {
-    const q = encodeURIComponent(p.lokacija);
-    Linking.openURL(Platform.OS === 'android' ? `geo:0,0?q=${q}` : `https://www.openstreetmap.org/search?query=${q}`).catch(() => {});
-  };
-
   return (
     <View style={st.obrazac}>
       <Text style={st.uputstvo}>Dodirnite „Govori“, ili popunite polja. {PRIMER_TERMINA}</Text>
       <Polje naziv="Ime i prezime klijenta" placeholder="Na primer: Jovan Petrović" value={p.klijent_ime} onChangeText={klijent_ime => promeni({ klijent_ime })} />
+      <PredloziKlijenata sve={sve} upit={p.klijent_ime} onIzaberi={k => promeni({ klijent_ime: k.ime, klijent_telefon: k.telefon || p.klijent_telefon, lokacija: k.adresa || p.lokacija })} />
       <View style={st.grupa}>
         <View style={st.red}>
           <BiracVremena naziv="Datum termina" vrsta="date" style={{ flexGrow: 3, flexBasis: 140 * podesavanja().velicina }} vrednost={termin} onPromena={naTermin} />
@@ -75,11 +73,11 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik, primac }
       {!!termin && <Dugme tekst={podsetnik ? `Podsetnik: ${podsetnik.tekst}` : 'Dodaj podsetnik'} vrsta="sporedno" onPress={onPodsetnik} />}
       <View style={st.grupa}>
         <Polje naziv="Telefon klijenta" value={p.klijent_telefon} onChangeText={klijent_telefon => promeni({ klijent_telefon })} keyboardType="phone-pad" placeholder="Na primer: 064 123 4567" />
-        {!!p.klijent_telefon.trim() && <Dugme tekst="Pozovi" vrsta="sporedno" onPress={() => { Linking.openURL(`tel:${p.klijent_telefon.replace(/[^\d+]/g, '')}`).catch(() => {}); }} />}
+        {!!p.klijent_telefon.trim() && <Dugme tekst="Pozovi" vrsta="sporedno" onPress={() => pozovi(p.klijent_telefon)} />}
       </View>
       <View style={st.grupa}>
         <Polje naziv="Adresa" value={p.lokacija} onChangeText={lokacija => promeni({ lokacija })} placeholder="Na primer: Karađorđeva 15, Smederevo" />
-        {!!p.lokacija.trim() && <Dugme tekst="Prikaži na mapi" vrsta="sporedno" onPress={mapa} />}
+        {!!p.lokacija.trim() && <Dugme tekst="Prikaži na mapi" vrsta="sporedno" onPress={() => naMapi(p.lokacija)} />}
       </View>
       <Polje naziv="Šta treba uraditi" placeholder="Na primer: zamena bojlera, poneti merdevine" value={p.opis_zadatka} onChangeText={opis_zadatka => promeni({ opis_zadatka })} multiline />
       {fali && !termin && <Text style={st.greska}>Nedostaju dan i vreme termina.</Text>}

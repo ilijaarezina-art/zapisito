@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { izaberiFajl, sacuvajFajl } from '../services/datoteke';
-import { izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
+import { firmaIzKopije, izvozTeksta, napraviKopiju, procitajKopiju } from '../services/dokumenti';
 import { usePodesavanja } from '../services/podesavanja';
 import { uskladiPodsetnike } from '../services/podsetnici';
 import { uKorpi } from '../services/pregled';
@@ -50,16 +50,21 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
   }));
   const napravi = uz(() => uzProbu('kopija', async () => {
     const sve = await StorageService.getSviPodsetnici();
-    if (!sve.length) { Alert.alert('Nema beležaka', 'Prvo zapišite nešto.'); return false; }
-    await sacuvajFajl(`ZapisiTo kopija ${dan()}.json`, napraviKopiju(sve), 'json');
+    const firma = await StorageService.getFirma();
+    if (!sve.length && !firma.naziv) { Alert.alert('Nema beležaka', 'Prvo zapišite nešto.'); return false; }
+    await sacuvajFajl(`ZapisiTo kopija ${dan()}.json`, napraviKopiju(sve, firma), 'json');
   }));
   const vrati = uz(async () => {
     const sadrzaj = await izaberiFajl();
     if (sadrzaj == null) return;
     const kopija = procitajKopiju(sadrzaj);
     const novih = await StorageService.vratiIzKopije(kopija);
+    // Kao i beleške: ono što je već upisano na uređaju kopija ne menja
+    const firma = firmaIzKopije(sadrzaj);
+    const saFirmom = !!firma && !(await StorageService.getFirma()).naziv;
+    if (saFirmom) await StorageService.sacuvajFirmu(firma);
     await uskladiPodsetnike();
-    Alert.alert('Kopija je učitana', `Vraćeno beležaka: ${novih}. Već postoji na uređaju: ${kopija.length - novih}.`);
+    Alert.alert('Kopija je učitana', `${saFirmom ? 'Vraćeni su podaci firme. ' : ''}Vraćeno beležaka: ${novih}. Već postoji na uređaju: ${kopija.length - novih}.`);
   });
 
   const sacuvajProfil = async () => {
@@ -158,7 +163,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
 
           <View style={st.blok}>
             <Text style={st.podnaslov}>Izvoz i rezervna kopija</Text>
-            <Text style={st.tekst}>Kopija sadrži sve beleške sa bojama, oznakama i podsetnicima. Sačuvajte je van telefona, na primer na Drive-u ili u mejlu.</Text>
+            <Text style={st.tekst}>Kopija sadrži sve beleške sa bojama, oznakama i podsetnicima, i podatke firme. Sačuvajte je van telefona, na primer na Drive-u ili u mejlu.</Text>
             <Dugme tekst="Napravi rezervnu kopiju" vrsta="sporedno" onPress={napravi} />
             <Dugme tekst="Vrati beleške iz kopije" vrsta="sporedno" onPress={vrati} />
             <Dugme tekst="Izvezi sve kao tekst" vrsta="sporedno" onPress={izveziTekst} />
