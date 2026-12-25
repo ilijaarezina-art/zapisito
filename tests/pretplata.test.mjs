@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mogucnosti, opisProba, ostaloProba, ponudaPretplate, pretplataVazi, smeSnimanje, trosiProbu, stanjePretplate } from '../src/services/pretplata.ts';
+import { MOGUCNOSTI, NAZIV_PROBE, opisProbe, ostaloProba, pocetneProbe, ponudaPretplate, pretplataVazi, PROBE, probaZaGovor, puta, smeUzProbu, stanjePretplate, zakljucano } from '../src/services/pretplata.ts';
 const s = new Date(2026, 11, 23, 14);
 const l = (token_expires_at, token_active = 1) => ({ token_expires_at, token_active });
 test('stanje pretplate', () => {
@@ -17,10 +17,12 @@ test('iskljucena ili neispravna pretplata ne vazi', () => {
   assert.equal(pretplataVazi(l('nije datum'), s), false);
   assert.equal(pretplataVazi(l('2027-01-01 23:59:59', '1'), s), true); // PHP nekad vraca broj kao tekst
 });
-test('pregled ima i besplatno i pretplatu', () => {
-  assert.ok(mogucnosti(5).some(m => m.besplatno) && mogucnosti(5).some(m => !m.besplatno));
-  const snimanje = n => mogucnosti(n).find(m => m.naziv === 'Snimanje posla i termina').besplatno;
-  assert.deepEqual([0, 1, 3, 5, 11, 21].map(snimanje), [false, '1 proba', '3 probe', '5 proba', '11 proba', '21 proba']);
+test('pregled: svaka mogucnost je zaseban red i svaka proba je tu tacno jednom', () => {
+  const sve = MOGUCNOSTI.flatMap(g => g.stavke);
+  assert.deepEqual(sve.map(m => m.besplatno).filter(b => typeof b === 'string').sort(), [...PROBE].sort());
+  assert.equal(new Set(MOGUCNOSTI.flatMap(g => g.stavke.map(m => g.grupa + m.naziv))).size, sve.length);
+  assert.ok(sve.some(m => m.besplatno === true) && sve.some(m => m.besplatno === false));
+  assert.deepEqual([1, 2, 10, 21].map(puta), ['1 put', '2 puta', '10 puta', '21 put']);
 });
 test('ponuda pretplate', () => {
   const broj = (beleski, poslova = 0) => ({ beleski, poslova }), dan = 86400000;
@@ -32,21 +34,14 @@ test('ponuda pretplate', () => {
   assert.equal(ponudaPretplate(null, broj(5), s.getTime() - 29 * dan, s), null);
   assert.ok(ponudaPretplate(null, broj(5), s.getTime() - 31 * dan, s));
 });
-test('probna snimanja posla i termina', () => {
+test('svaka proba ima svoj brojac', () => {
+  assert.deepEqual(pocetneProbe(), { posao: 10, zakazano: 10, slanje: 10, pdf: 10 });
   const p = n => Array.from({ length: n }, (_, i) => 'u' + i);
-  assert.equal(ostaloProba([], 5), 5); assert.equal(ostaloProba(['a', 'a'], 5), 4); assert.equal(ostaloProba(p(9), 5), 0);
-  for (const t of ['posao', 'zakazano']) {
-    assert.equal(smeSnimanje(t, false, p(4), 5), true);
-    assert.equal(smeSnimanje(t, false, p(5), 5), false);
-    assert.equal(smeSnimanje(t, true, p(5), 5), true);
-    assert.equal(smeSnimanje(t, false, p(5), 5, 'u2'), true); // vec placeno probom
-    assert.equal(trosiProbu(t, false), true); assert.equal(trosiProbu(t, true), false);
-  }
-  for (const t of ['beleska', 'nabavka']) { assert.equal(smeSnimanje(t, false, p(9), 5), true); assert.equal(trosiProbu(t, false), false); }
-  assert.deepEqual([5, 3, 1].map(n => opisProba(n, 5)), ['Imate još 5 besplatnih snimanja posla ili termina.', 'Imate još 3 besplatna snimanja posla ili termina.', 'Imate još 1 besplatno snimanje posla ili termina.']);
-});
-test('super admin menja broj proba', () => {
-  assert.equal(smeSnimanje('posao', false, ['a', 'b'], 2), false); assert.equal(smeSnimanje('posao', false, ['a', 'b'], 3), true);
-  assert.equal(smeSnimanje('posao', false, [], 0), false); assert.equal(ostaloProba(['a', 'b', 'c'], 2), 0);
-  assert.match(opisProba(0, 0), /deo pretplate/);
+  assert.equal(ostaloProba([], 10), 10); assert.equal(ostaloProba(['a', 'a'], 10), 9); assert.equal(ostaloProba(p(12), 10), 0);
+  assert.equal(smeUzProbu(p(9), 10), true); assert.equal(smeUzProbu(p(10), 10), false); assert.equal(smeUzProbu([], 0), false);
+  assert.equal(smeUzProbu(p(10), 10, 'u2'), true); // posao koji je vec potrosio probu
+  assert.deepEqual(['posao', 'zakazano', 'beleska', 'nabavka'].map(probaZaGovor), ['posao', 'zakazano', null, null]);
+  assert.deepEqual([10, 3, 1, 0].map(n => opisProbe('slanje', n)), ['Još 10 besplatnih slanja', 'Još 3 besplatna slanja', 'Još 1 besplatno slanje', 'Uz pretplatu']);
+  assert.equal(opisProbe('pdf', 2), 'Još 2 besplatna PDF-a'); assert.match(opisProbe('posao', 5), /^Još 5 poslova/); assert.match(opisProbe('zakazano', 1), /^Još 1 termin /);
+  for (const k of PROBE) { assert.match(zakljucano(k, 10).naslov, /deo pretplate/); assert.match(zakljucano(k, 10).tekst, /\(10\)/); assert.doesNotMatch(zakljucano(k, 0).tekst, /Iskoristili/); assert.ok(NAZIV_PROBE[k]); }
 });

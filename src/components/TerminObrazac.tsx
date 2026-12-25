@@ -7,6 +7,7 @@ import { ObrazacProps, Polje, PRIMER_TERMINA } from '../screens/ObrazacScreen';
 import { podesavanja } from '../services/podesavanja';
 import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme } from '../ui/Dugmad';
+import { uzProbu } from '../ui/probe';
 import { B, stilovi } from '../ui/tema';
 
 const DANI = ['Danas', 'Sutra', 'Prekosutra'];
@@ -82,7 +83,7 @@ export default function TerminObrazac({ beleska, onIzmena, onPodsetnik, primac }
       </View>
       <Polje naziv="Šta treba uraditi" placeholder="Na primer: zamena bojlera, poneti merdevine" value={p.opis_zadatka} onChangeText={opis_zadatka => promeni({ opis_zadatka })} multiline />
       {fali && !termin && <Text style={st.greska}>Nedostaju dan i vreme termina.</Text>}
-      <Dugme tekst="Pošalji potvrdu porukom" onPress={() => { setFali(!termin); if (termin) posaljiPoruku({ ...beleska, ...p }); }} />
+      <Dugme tekst="Pošalji potvrdu porukom" onPress={() => { setFali(!termin); if (termin) uzProbu('slanje', () => posaljiPoruku({ ...beleska, ...p })); }} />
     </View>
   );
 }

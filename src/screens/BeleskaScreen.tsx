@@ -10,7 +10,7 @@ import { VoiceService } from '../services/voiceService';
 import { novaStavka, sveOznake, tekstIzStavki, tipBeleske, uArhivi } from '../services/pregled';
 import { LokalniPodsetnik, MetaBeleske, StavkaSpecifikacije, stavkeNabavke, StorageService } from '../services/storage';
 import { Cip, DugmeIkona, DugmeSaNazivom } from '../ui/Dugmad';
-import { CEKANJE, DugmeGovora, useGovor } from '../ui/Govor';
+import { DugmeGovora, useGovor } from '../ui/Govor';
 import Ikona from '../ui/Ikona';
 import { PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
@@ -54,7 +54,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
   const izmenjeno = useRef(false);
   const tajmer = useRef<any>(null);
   const { traka, pokazi, skloni } = useTraka();
-  const { slusa, cujeSe, kreni } = useGovor();
+  const { slusa, zavrsava, stanje: stanjeGovora, kreni, stani } = useGovor();
   const metaRef = useRef(meta);
   metaRef.current = meta;
   const zive = useRef<string[]>([]); // stavke koje se upravo diktiraju
@@ -207,7 +207,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
     pokazi(`Podsetnik je postavljen: ${opisPodsetnika({ meta: { podsetnik: p } } as LokalniPodsetnik)?.tekst}.`);
   };
   const govori = async (id: string) => {
-    if (slusa) await VoiceService.zaustavi();
+    if (slusa) await stani();
     if (slusa === id) return;
     const p = poljeZapisnika(stanje.current.stavke.find(s => s.id === id)?.opis || '');
     if (!p) return;
@@ -223,7 +223,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
 
   // ---------------- Beleška, lista i nabavka: svaka pauza je nova stavka ----------------
   const govoriStavke = async () => {
-    if (slusa) return void VoiceService.zaustavi();
+    if (slusa) return void stani();
     Keyboard.dismiss();
     skloni();
     zive.current = [];
@@ -282,7 +282,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
         style={[st.stavkaUnos, s.kupljeno && kucice && st.precrtano]}
         value={s.opis} onChangeText={t => izmeniOpis(s.id, t)} editable={!uzivo} multiline scrollEnabled={false}
         onKeyPress={e => { if (e.nativeEvent.key === 'Backspace' && !s.opis) obrisi(s.id, true); }}
-        placeholder={uzivo ? (cujeSe ? 'Slušam, govorite...' : CEKANJE) : nabavka ? 'Šta kupujete' : kucice ? 'Upišite stavku' : 'Upišite tekst'} placeholderTextColor={B.nagovestaj} accessibilityLabel="Tekst stavke"
+        placeholder={uzivo ? '' : nabavka ? 'Šta kupujete' : kucice ? 'Upišite stavku' : 'Upišite tekst'} placeholderTextColor={B.nagovestaj} accessibilityLabel="Tekst stavke"
       />
       {nabavka && !uzivo && (
         <TextInput
@@ -332,7 +332,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
                     <Text style={[st.govoriTekst, ovde && { color: '#FFFFFF' }]}>{ovde ? 'Zaustavi' : 'Govori'}</Text>
                   </Pressable>
                 </View>
-                {ovde && !!vrednost.trim() && <Text style={st.nazivPolja}>{cujeSe ? 'Slušam, govorite...' : CEKANJE}</Text>}
+                {ovde && !!vrednost.trim() && <Text style={st.nazivPolja}>{stanjeGovora}</Text>}
                 <View style={[st.deoUnos, (ovde || izabrano === s.id) && { borderColor: B.akcenat }]}>
                   {redovi.map((r, i) => (
                     <View key={i} style={[st.deoRed, i > 0 && st.deoRedSledeci]}>
@@ -341,7 +341,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
                         style={st.deoTekst} value={r} editable={!ovde} multiline scrollEnabled={false}
                         onFocus={() => setIzabrano(s.id)} onChangeText={t => izmeniRed(s.id, naziv, redovi, i, t)}
                         onKeyPress={e => { if (e.nativeEvent.key === 'Backspace' && !r && redovi.length > 1) { e.preventDefault?.(); ukloniRed(s.id, naziv, redovi, i, true); } }}
-                        placeholder={i > 0 ? 'Nova stavka' : ovde ? (cujeSe ? 'Slušam, govorite...' : CEKANJE) : POLJA_ZAPISNIKA.find(p => p.naziv === naziv)!.primer}
+                        placeholder={i > 0 ? 'Nova stavka' : ovde ? stanjeGovora : POLJA_ZAPISNIKA.find(p => p.naziv === naziv)!.primer}
                         placeholderTextColor={B.nagovestaj} accessibilityLabel={i > 0 ? `${naziv}, stavka ${i + 1}` : naziv}
                       />
                       {redovi.length > 1 && !ovde && <DugmeIkona ikona="zatvori" naziv={`Ukloni: ${r || 'prazna stavka'}`} boja={B.prigusen} onPress={() => ukloniRed(s.id, naziv, redovi, i)} />}
@@ -410,14 +410,14 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
 
       <View style={[st.dno, { paddingBottom: 10 + ivice.bottom, borderTopColor: c.linija }]}>
         {traka}
-        {slusa === 'stavke' && <Text style={st.slusam} accessibilityLiveRegion="polite">{cujeSe ? `Slušam. Pauza od ${pauzaRecima()} počinje novu stavku.` : CEKANJE}</Text>}
+        {slusa === 'stavke' && <Text style={st.slusam} accessibilityLiveRegion="polite">{stanjeGovora.startsWith('Slušam') ? `Slušam. Pauza od ${pauzaRecima()} počinje novu stavku.` : stanjeGovora}</Text>}
         <View style={st.dnoRed}>
           <View style={{ flexDirection: 'row' }}>
             <DugmeSaNazivom ikona="boja" naziv="Boja" onPress={() => setPanel('boja')} />
             <DugmeSaNazivom ikona="oznaka" naziv="Oznake" onPress={() => setPanel('oznake')} />
             <DugmeSaNazivom ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
           </View>
-          {!zapisnik && <DugmeGovora slusa={!!slusa} onPress={govoriStavke} />}
+          {!zapisnik && <DugmeGovora slusa={!!slusa} zavrsava={zavrsava} onPress={govoriStavke} />}
         </View>
       </View>
 
@@ -429,7 +429,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
       )}
       {panel === 'boja' && <PanelBoja izabrana={meta.boja} onIzaberi={k => promeniMetu({ boja: k })} onZatvori={() => setPanel(null)} />}
       {panel === 'oznake' && <PanelOznaka sve={oznake} izabrane={meta.oznake || []} onPromena={o => promeniMetu({ oznake: o })} onZatvori={() => setPanel(null)} />}
-      {panel === 'podeli' && <PanelAkcija naslov="Podeli ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
+      {panel === 'podeli' && <PanelAkcija naslov="Pošalji ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
       {panel === 'jos' && (
         <PanelAkcija
           naslov={naslov || 'Beleška'} onZatvori={() => setPanel(null)}

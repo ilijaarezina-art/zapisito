@@ -57,8 +57,24 @@ function napraviWebMotor(): MotorGovora {
   };
 }
 
+const GUGLOV_SERVIS = 'com.google.android.googlequicksearchbox';
+/** Na nekim telefonima je podrazumevan servis proizvođača, koji ne zna srpski. Google-ov ga zna. */
+function servisZaGovor(): string | undefined {
+  if (Platform.OS !== 'android') return undefined;
+  try {
+    if (Modul.getDefaultRecognitionService()?.packageName === GUGLOV_SERVIS) return undefined;
+    return Modul.getSpeechRecognitionServices().includes(GUGLOV_SERVIS) ? GUGLOV_SERVIS : undefined;
+  } catch (e) {
+    return undefined;
+  }
+}
+
+// Android 12 i stariji ne podržavaju neprekidan rad: tamo Diktat sam otvara nove sesije
+let neprekidno = Platform.OS !== 'android' || Number(Platform.Version) >= 33;
+
 function napraviNativniMotor(): MotorGovora {
   let pretplate: any[] = [];
+  let neuspeha = 0; // neprekidnih sesija koje su pukle pre prve reči
   const ocisti = () => {
     pretplate.forEach(p => p?.remove?.());
     pretplate = [];
@@ -73,18 +89,23 @@ function napraviNativniMotor(): MotorGovora {
         return;
       }
       ocisti();
+      const servis = servisZaGovor();
       pretplate = [
         Modul.addListener('start', d.pocetak),
-        Modul.addListener('result', (e: any) => d.rezultat(e?.results?.[0]?.transcript || '', !!e?.isFinal)),
+        Modul.addListener('result', (e: any) => { neuspeha = 0; d.rezultat(e?.results?.[0]?.transcript || '', !!e?.isFinal); }),
         Modul.addListener('nomatch', () => d.rezultat('', true)),
-        Modul.addListener('error', (e: any) => d.greska(e?.error || 'greska', e?.message)),
+        Modul.addListener('error', (e: any) => {
+          // Neki telefoni prijave neprekidan rad, a ne umeju ga: posle dva neuspeha se radi u kraćim sesijama
+          if (!['no-speech', 'speech-timeout', 'network', 'not-allowed', 'aborted'].includes(e?.error) && ++neuspeha >= 2) neprekidno = false;
+          d.greska(e?.error || 'greska', e?.message);
+        }),
         Modul.addListener('end', d.kraj)
       ];
       Modul.start({
         lang: 'sr-RS',
         interimResults: true,
-        // Android 12 i stariji ne podržavaju neprekidan rad: tamo Diktat sam otvara nove sesije
-        continuous: Platform.OS !== 'android' || Number(Platform.Version) >= 33,
+        continuous: neprekidno,
+        androidRecognitionServicePackage: servis,
         requiresOnDeviceRecognition: false,
         addsPunctuation: false
       });

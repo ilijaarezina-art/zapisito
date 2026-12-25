@@ -129,6 +129,11 @@ export class SastavljacGovora {
       const pre = this.poslednjaCelina;
       if (tekst.toLowerCase() === pre.toLowerCase()) tekst = '';
       else if (tekst.toLowerCase().startsWith(pre.toLowerCase() + ' ')) tekst = tekst.slice(pre.length).trim();
+      else {
+        // Ponovljena celina sa ispravljenom poslednjom rečju: "kupi hleb i mlek", pa "kupi hleb i mleko i jaja"
+        const p = pre.toLowerCase().split(/\s+/), n = tekst.split(/\s+/);
+        if (p.length >= 4 && n.length >= p.length && p.slice(0, -1).every((r, i) => r === n[i].toLowerCase())) tekst = n.slice(p.length).join(' ');
+      }
     }
     if (this.preskociReci > 0) {
       tekst = tekst.split(/\s+/).slice(this.preskociReci).join(' ');
@@ -225,13 +230,16 @@ const PORUKE: Record<string, string> = {
   'audio-capture': 'Mikrofon nije dostupan. Možda ga koristi druga aplikacija.',
   'language-not-supported': 'Srpski govor nije podržan na ovom uređaju.',
   network: 'Prepoznavanje govora trenutno nema vezu sa internetom. Izgovoreni tekst je sačuvan.',
-  prekidi: 'Mikrofon se stalno prekida. Izgovoreni tekst je sačuvan, pokušajte ponovo.'
+  prekidi: 'Mikrofon se stalno prekida. Izgovoreni tekst je sačuvan, pokušajte ponovo.',
+  tisina: 'Slušanje je zaustavljeno jer se dva minuta ništa nije čulo. Za nastavak dodirnite „Govori“.'
 };
 
 const MAX_BRZIH_PREKIDA = 6;
 const MAX_MREZNIH_GRESAKA = 3;
-const TISINA_ZA_GASENJE_MS = 60000;
+const TISINA_ZA_GASENJE_MS = 120000;
 const CEKANJE_ZAVRSNOG_MS = 3000;
+/** Ponovo otvoren mikrofon mora da se javi za ovoliko, inače se otvara nova sesija. */
+const CEKANJE_POCETKA_MS = 4000;
 
 export class Diktat {
   private motor: MotorGovora;
@@ -248,6 +256,9 @@ export class Diktat {
   private tTisina: any = null;
   private tRestart: any = null;
   private tKraj: any = null;
+  private tPocetak: any = null;
+  private slusaoJe = false;
+  private gasenje: Promise<string> | null = null;
   private cekaKraj: (() => void) | null = null;
 
   constructor(motor: MotorGovora, opcije: OpcijeDiktata) {
@@ -267,7 +278,12 @@ export class Diktat {
   }
 
   /** Završava diktat, sačeka poslednje reči i vraća ceo tekst. */
-  async zaustavi(): Promise<string> {
+  zaustavi(): Promise<string> {
+    // Drugi dodir čeka isto gašenje, umesto da preseče poslednje reči
+    return (this.gasenje ??= this.ugasi());
+  }
+
+  private async ugasi(): Promise<string> {
     if (!this.zavrsen) {
       const cekaj = this.aktivan && !this.tRestart;
       this.aktivan = false;
@@ -316,21 +332,26 @@ export class Diktat {
     const moja = () => id === this.sesija && !this.zavrsen;
     this.pocetakSesije = Date.now();
     this.biloRezultata = false;
+    // Prvi put se ne meri, jer korisnik možda još odobrava mikrofon
+    if (this.slusaoJe) this.tPocetak = setTimeout(() => { if (moja()) { this.motor.prekini(); this.naKraj(); } }, CEKANJE_POCETKA_MS);
     try {
       await this.motor.pokreni({
-        pocetak: () => { if (moja()) this.o.onPocetak?.(); },
+        pocetak: () => { if (moja()) { this.slusaoJe = true; clearTimeout(this.tPocetak); this.o.onPocetak?.(); } },
         rezultat: (t, z) => { if (moja()) this.naRezultat(t, z); },
         greska: (k, p) => { if (moja()) this.naGresku(k, p); },
         kraj: () => { if (moja()) this.naKraj(); }
       });
     } catch (e: any) {
-      if (moja()) this.odustani('greska', e?.message || 'Mikrofon nije mogao da se pokrene.');
+      // Prethodna sesija se još gasi: pokušava se ponovo, a posle više neuspeha se javlja greška
+      if (moja()) this.naKraj();
     }
   }
 
   private naRezultat(tekst: string, zavrsni: boolean) {
     if (!tekst.trim() && !(zavrsni && this.s.imaPrivremeno)) return;
     this.biloRezultata = true;
+    this.slusaoJe = true;
+    clearTimeout(this.tPocetak);
     this.brziPrekidi = 0;
     this.mrezneGreske = 0;
     this.osveziTisinu();
@@ -363,6 +384,7 @@ export class Diktat {
 
   private naKraj() {
     if (this.tKraj) { clearTimeout(this.tKraj); this.tKraj = null; }
+    clearTimeout(this.tPocetak);
     this.javiStavke(this.s.potvrdiPrivremeno());
     this.javiPromenu();
 
@@ -412,12 +434,14 @@ export class Diktat {
 
   private osveziTisinu() {
     if (this.tTisina) clearTimeout(this.tTisina);
-    this.tTisina = setTimeout(() => { if (this.aktivan) this.zaustavi(); }, TISINA_ZA_GASENJE_MS);
+    this.tTisina = setTimeout(() => {
+      if (this.aktivan) this.zaustavi().then(() => this.o.onGreska?.('tisina', PORUKE.tisina));
+    }, TISINA_ZA_GASENJE_MS);
   }
 
   private ocistiTajmere() {
-    [this.tPauza, this.tTisina, this.tRestart, this.tKraj].forEach(t => t && clearTimeout(t));
-    this.tPauza = this.tTisina = this.tRestart = this.tKraj = null;
+    [this.tPauza, this.tTisina, this.tRestart, this.tKraj, this.tPocetak].forEach(t => t && clearTimeout(t));
+    this.tPauza = this.tTisina = this.tRestart = this.tKraj = this.tPocetak = null;
   }
 
   private javiStavke(stavke: string[]) {

@@ -10,6 +10,7 @@ import { B, stilovi } from './tema';
 export function useGovor() {
   const [slusa, setSlusa] = useState<string | null>(null);
   const [cujeSe, setCujeSe] = useState(false); // mikrofon je stvarno otvoren
+  const [zavrsava, setZavrsava] = useState(false); // čekaju se poslednje reči
 
   useEffect(() => () => VoiceService.prekini(), []);
   useEffect(() => {
@@ -23,6 +24,7 @@ export function useGovor() {
     if (!(await VoiceService.isAvailable())) return naGresku(nemaGovora());
     const gotovo = () => setSlusa(x => (x === polje ? null : x));
     setCujeSe(false);
+    setZavrsava(false);
     setSlusa(polje);
     await VoiceService.diktiraj({
       ...o,
@@ -31,17 +33,20 @@ export function useGovor() {
       onGreska: (_kod, poruka) => { gotovo(); naGresku(poruka); }
     });
   };
-  return { slusa, cujeSe, kreni };
+  const stani = async () => {
+    setZavrsava(true);
+    await VoiceService.zaustavi();
+    setZavrsava(false);
+  };
+  return { slusa, zavrsava, stanje: zavrsava ? 'Upisujem poslednje reči...' : cujeSe ? 'Slušam, govorite...' : 'Sačekajte, uključujem mikrofon...', kreni, stani };
 }
 
-export const CEKANJE = 'Sačekajte, uključujem mikrofon...';
-
 /** Jedino dugme za unos glasom, isto na svim ekranima. */
-export function DugmeGovora({ slusa, onPress }: { slusa: boolean; onPress: () => void }) {
+export function DugmeGovora({ slusa, zavrsava, onPress }: { slusa: boolean; zavrsava: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [st.dugme, slusa && { backgroundColor: B.snimanje }, pressed && { opacity: 0.8 }]}>
+    <Pressable accessibilityRole="button" disabled={zavrsava} onPress={onPress} style={({ pressed }) => [st.dugme, slusa && { backgroundColor: B.snimanje }, (pressed || zavrsava) && { opacity: 0.8 }]}>
       <Ikona naziv={slusa ? 'pauza' : 'mikrofon'} boja={slusa ? '#FFFFFF' : B.naAkcentu} />
-      <Text style={[st.tekst, slusa && { color: '#FFFFFF' }]} numberOfLines={1}>{slusa ? 'Zaustavi' : 'Govori'}</Text>
+      <Text style={[st.tekst, slusa && { color: '#FFFFFF' }]} numberOfLines={1}>{zavrsava ? 'Upisujem...' : slusa ? 'Zaustavi' : 'Govori'}</Text>
     </Pressable>
   );
 }

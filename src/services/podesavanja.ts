@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import type { Redosled } from './pregled';
-import { POCETNO_PROBA } from './pretplata';
+import { NAJVISE_PROBA, pocetneProbe, PROBE, Proba } from './pretplata';
 import type { TipBeleske } from './storage';
 
 /** Šta može da se napravi: tipovi beležaka, i zapisnik i lista koji su beleške sa svojim rasporedom. */
@@ -27,14 +27,14 @@ export interface Podesavanja {
   vece: number;
   /** Kad je ponuda pretplate poslednji put sklonjena, u milisekundama. */
   ponudaSklonjena: number;
-  /** Besplatna snimanja posla i termina. Određuje super admin, stiže sa servera. */
-  brojProba: number;
+  /** Koliko puta je šta besplatno. Određuje super admin, stiže sa servera. */
+  probe: Record<Proba, number>;
 }
 
 const POCETNA: Podesavanja = {
   tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', grupisanje: 'kategorije', skupljene: '', redosled: 'pravljenje',
   zavrseneNaKraj: true, pauza: 3, jutro: 540, vece: 1200, ponudaSklonjena: 0,
-  brojProba: POCETNO_PROBA
+  probe: pocetneProbe()
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
   tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'], grupisanje: ['kategorije', 'zajedno'],
@@ -49,6 +49,11 @@ export const podesavanja = () => stanje;
 export function naPromenuPodesavanja(f: () => void) {
   slusaoci.add(f);
   return () => { slusaoci.delete(f); };
+}
+/** Ispravni brojevi proba iz odgovora servera ili sa uređaja; za ostalo ostaje dosadašnje. */
+export function procitajProbe(x: any, dosad: Record<Proba, number>): Record<Proba, number> {
+  const dobar = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= NAJVISE_PROBA;
+  return Object.fromEntries(PROBE.map(k => [k, dobar(x?.[k]) ? x[k] : dosad[k]])) as Record<Proba, number>;
 }
 /** Ponovo iscrtava ekrane i kad se promenilo samo nešto spolja, na primer tema telefona. */
 export function osveziPrikaz() {
@@ -65,7 +70,7 @@ export async function ucitajPodesavanja() {
     const p = JSON.parse((await AsyncStorage.getItem(KLJUC)) || '{}');
     const dobra = Object.entries(p).filter(([k, v]) =>
       k in POCETNA && typeof v === typeof (POCETNA as any)[k] && ((DOZVOLJENO as any)[k]?.includes(v) ?? true));
-    stanje = { ...POCETNA, ...Object.fromEntries(dobra) };
+    stanje = { ...POCETNA, ...Object.fromEntries(dobra), probe: procitajProbe(p.probe, pocetneProbe()) };
   } catch (e) { /* neispravan zapis: ostaju početna */ }
   slusaoci.forEach(f => f());
 }

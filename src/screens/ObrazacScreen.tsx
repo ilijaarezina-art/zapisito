@@ -3,19 +3,19 @@ import { ActivityIndicator, AppState, BackHandler, Keyboard, KeyboardAvoidingVie
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PosaoObrazac from '../components/PosaoObrazac';
 import TerminObrazac from '../components/TerminObrazac';
-import { podesavanja, usePodesavanja } from '../services/podesavanja';
+import { podesavanja } from '../services/podesavanja';
 import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
 import { prepoznajPodsetnik } from '../services/podsetnikLogika';
-import { opisProba, ostaloProba, smeSnimanje, snimanjeZakljucano, trosiProbu } from '../services/pretplata';
+import { probaZaGovor } from '../services/pretplata';
 import { prazna } from '../services/sabloni';
 import { tipBeleske } from '../services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService } from '../services/storage';
 import { VoiceService } from '../services/voiceService';
 import { DugmeSaNazivom } from '../ui/Dugmad';
-import { CEKANJE, DugmeGovora, useGovor } from '../ui/Govor';
+import { DugmeGovora, useGovor } from '../ui/Govor';
 import { PanelAkcija } from '../ui/Panel';
 import PanelPodsetnik from '../ui/PanelPodsetnik';
-import PanelPretplate from '../ui/PanelPretplate';
+import { smeProbu, useProbe } from '../ui/probe';
 import { useTraka } from '../ui/Traka';
 import { akcijeDeljenja, potvrdiKorpu } from '../ui/akcijeBeleske';
 import { B, SIRINA_TEKSTA, stilovi } from '../ui/tema';
@@ -42,7 +42,7 @@ export const PRIMER_TERMINA = 'Recite na primer: Jovan Petrović, 064 123 4567, 
 export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: { uuid: string; korisnik: KorisnikCache | null; onNazad: () => void; onPretplata: () => void }) {
   const ivice = useSafeAreaInsets();
   const [beleska, setBeleska] = useState<LokalniPodsetnik | null>(null);
-  const [panel, setPanel] = useState<'jos' | 'podeli' | 'podsetnik' | 'pretplata' | null>(null);
+  const [panel, setPanel] = useState<'jos' | 'podeli' | 'podsetnik' | null>(null);
   const [rok, setRok] = useState<string | null>(null);
   const ceka = useRef<Partial<LokalniPodsetnik> | null>(null);
   const tajmer = useRef<any>(null);
@@ -74,24 +74,17 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
   }, [upisi]);
 
   // ---------------- Unos glasom ----------------
-  const { slusa, cujeSe, kreni } = useGovor();
+  const { slusa, zavrsava, stanje, kreni, stani } = useGovor();
   const { traka, pokazi, skloni } = useTraka();
-  const { brojProba } = usePodesavanja();
+  const probe = useProbe();
   const [cuje, setCuje] = useState('');
-  const [prava, setPrava] = useState<{ pretplata: boolean; probe: string[] } | null>(null);
   const primac = useRef<PrimacGovora | null>(null);
-  const osveziPrava = async () => {
-    const p = { pretplata: await StorageService.imaPretplatu(), probe: await StorageService.getProbe() };
-    setPrava(p);
-    return p;
-  };
-  useEffect(() => { osveziPrava(); }, []);
-
   const govori = async () => {
-    if (slusa) return void VoiceService.zaustavi();
+    if (slusa) return void stani();
     const tip = tipBeleske(beleska!);
-    const { pretplata, probe } = await osveziPrava();
-    if (!smeSnimanje(tip, pretplata, probe, podesavanja().brojProba, uuid)) return setPanel('pretplata');
+    const proba = probaZaGovor(tip)!;
+    const pretplata = await StorageService.imaPretplatu();
+    if (!(await smeProbu(proba, uuid))) return;
     Keyboard.dismiss();
     skloni();
     setCuje('');
@@ -99,7 +92,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
     await kreni('obrazac', {
       onPromena: s => setCuje(tip === 'posao' ? s.tekucaStavka : s.tekst.split('\n').filter(Boolean).join(', ')),
       onStavka: t => {
-        if (trosiProbu(tip, pretplata)) StorageService.iskoristiProbu(uuid).then(osveziPrava); // jedan unos troši najviše jednu
+        if (!pretplata) StorageService.iskoristiProbu(proba, uuid).then(probe.osvezi); // jedan unos troši najviše jednu
         izgovoreno.push(t);
         primac.current?.(t, izgovoreno.join(', '));
       },
@@ -129,6 +122,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
   }, [nazad]);
 
   const termin = beleska && tipBeleske(beleska) === 'zakazano';
+  const opisProba = beleska ? probe.opis(probaZaGovor(tipBeleske(beleska))!) : '';
   const deljenje = beleska ? akcijeDeljenja(tipBeleske(beleska), async () => { await upisi(); return StorageService.getPodsetnik(uuid); }) : [];
   return (
     <KeyboardAvoidingView behavior="padding" style={[st.ekran, { paddingTop: ivice.top }]}>
@@ -151,12 +145,11 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
         <View style={[st.dno, { paddingBottom: 10 + ivice.bottom }]}>
           {traka}
           {slusa
-            ? <Text style={cuje ? st.cuje : st.pomoc} accessibilityLiveRegion="polite" numberOfLines={4}>{cuje || (cujeSe ? `Slušam. ${termin ? PRIMER_TERMINA : PRIMER_POSLA}` : CEKANJE)}</Text>
-            : prava && trosiProbu(tipBeleske(beleska), prava.pretplata) && <Text style={st.pomoc}>{opisProba(ostaloProba(prava.probe, brojProba), brojProba)}</Text>}
-          <View style={st.dnoRed}><DugmeGovora slusa={!!slusa} onPress={govori} /></View>
+            ? <Text style={cuje ? st.cuje : st.pomoc} accessibilityLiveRegion="polite" numberOfLines={4}>{(!zavrsava && cuje) || stanje}</Text>
+            : !!opisProba && <Text style={st.pomoc}>{opisProba}</Text>}
+          <View style={st.dnoRed}><DugmeGovora slusa={!!slusa} zavrsava={zavrsava} onPress={govori} /></View>
         </View>
       )}
-      {panel === 'pretplata' && <PanelPretplate {...snimanjeZakljucano(brojProba)} onVise={onPretplata} onZatvori={() => setPanel(null)} />}
       {panel === 'podsetnik' && beleska && (
         <PanelPodsetnik
           podsetnik={beleska.meta?.podsetnik} termin={termin && rok ? new Date(rok) : null} onZatvori={() => setPanel(null)}
@@ -167,7 +160,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad, onPretplata }: 
           }}
         />
       )}
-      {panel === 'podeli' && beleska && <PanelAkcija naslov="Podeli ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
+      {panel === 'podeli' && beleska && <PanelAkcija naslov="Pošalji ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
       {panel === 'jos' && beleska && (
         <PanelAkcija
           naslov={termin ? 'Termin' : 'Posao'} onZatvori={() => setPanel(null)}

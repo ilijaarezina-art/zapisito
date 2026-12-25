@@ -1,5 +1,4 @@
-import { podesavanja, promeniPodesavanja } from './podesavanja';
-import { NAJVISE_PROBA } from './pretplata';
+import { podesavanja, procitajProbe, promeniPodesavanja } from './podesavanja';
 import { StorageService } from './storage';
 
 export const DEFAULT_API_URL = 'https://bookmymusic.rs/zapisito/api.php';
@@ -31,8 +30,8 @@ export const SyncService = {
     osvezeno = Date.now();
     try {
       const r = await fetch(`${DEFAULT_API_URL}?action=podesavanja`);
-      const broj = (await r.json())?.podesavanja?.probnih_snimanja;
-      if (r.ok && Number.isInteger(broj) && broj >= 0 && broj <= NAJVISE_PROBA && broj !== podesavanja().brojProba) promeniPodesavanja({ brojProba: broj });
+      const probe = procitajProbe((await r.json())?.podesavanja?.probe, podesavanja().probe);
+      if (r.ok && JSON.stringify(probe) !== JSON.stringify(podesavanja().probe)) promeniPodesavanja({ probe });
     } catch (e) { osvezeno = 0; }
   },
 

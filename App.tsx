@@ -9,6 +9,8 @@ import { tipBeleske } from './src/services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from './src/services/storage';
 import { SyncService } from './src/services/sync';
 import { VoiceService } from './src/services/voiceService';
+import PanelPretplate from './src/ui/PanelPretplate';
+import { useZakljucano } from './src/ui/probe';
 import AdminScreen from './src/screens/AdminScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import BeleskaScreen from './src/screens/BeleskaScreen';
@@ -106,6 +108,7 @@ export default function App() {
   const naPrijavu = useCallback(() => idiNa({ ime: 'prijava' }), [idiNa]);
 
   // Dodir na podsetnik otvara belešku, a ono što se upravo diktira se prvo sačuva
+  const brava = useZakljucano();
   const [cekaUuid, setCekaUuid] = useState<string | null>(null);
   const [stigli, setStigli] = useState<LokalniPodsetnik[]>([]);
   useEffect(() => {
@@ -156,6 +159,7 @@ export default function App() {
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} />}
         </View>
       )}
+      {brava.panel && <PanelPretplate {...brava.panel} onVise={naNalog} onZatvori={brava.zatvori} />}
       {stigli.length > 0 && (
         <View style={st.podsetnik} accessibilityLiveRegion="assertive">
           <View style={{ flex: 1, minWidth: 0 }}>

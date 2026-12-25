@@ -124,7 +124,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
 
           <View style={st.blok}>
             <Text style={st.podnaslov}>Šta je besplatno, a šta uz pretplatu</Text>
-            <PregledPretplate />
+            <PregledPretplate licno />
           </View>
 
           <View style={st.blok}>

@@ -25,18 +25,19 @@ function tekstPoruke(b: LokalniPodsetnik): string {
   return redovi.join('\n');
 }
 
-/** Sistemski meni za deljenje. Na računaru bez tog menija tekst se kopira. */
-export async function podeliTekst(b: LokalniPodsetnik) {
+/** Sistemski meni za slanje. Na računaru bez tog menija tekst se kopira. Vraća false ako je korisnik odustao. */
+export async function podeliTekst(b: LokalniPodsetnik): Promise<boolean> {
   const message = tekstBeleske(b);
   const title = b.naslov || 'Beleška';
-  if (Platform.OS !== 'web') return void (await Share.share({ message, title }, { dialogTitle: title }));
+  if (Platform.OS !== 'web') return (await Share.share({ message, title }, { dialogTitle: title })).action !== Share.dismissedAction;
   if (navigator.share) {
-    try { return await navigator.share({ title, text: message }); } catch (e: any) {
-      if (e?.name === 'AbortError') return; // korisnik je odustao
+    try { await navigator.share({ title, text: message }); return true; } catch (e: any) {
+      if (e?.name === 'AbortError') return false; // korisnik je odustao
     }
   }
   await navigator.clipboard.writeText(message);
   Alert.alert('Tekst je kopiran', 'Nalepite ga gde želite.');
+  return true;
 }
 
 /** WhatsApp poruka klijentu, a ako WhatsApp ne može da se otvori, SMS. */

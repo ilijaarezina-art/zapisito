@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { parsirajTekst } from '../services/parser';
+import { dopuniPosao, parsirajTekst } from '../services/parser';
 import { PdfService } from '../services/pdfService';
 import { citajBroj, novaStavka } from '../services/pregled';
 import { LokalniPodsetnik, StavkaSpecifikacije, StorageService } from '../services/storage';
@@ -44,7 +44,7 @@ function pocetneStavke(b: LokalniPodsetnik): Stavka[] {
     }));
   }
   const tekst = b.sirovi_tekst || b.opis_zadatka || '';
-  return tekst.trim() ? (parsirajTekst(tekst, 'posao').stavke || []).map(stavka) : [];
+  return tekst.trim() ? (parsirajTekst(tekst, 'posao').stavke || []).filter(s => s.jed_cena).map(stavka) : [];
 }
 
 const cifra = (n: number) => n.toLocaleString('sr-RS');
@@ -101,9 +101,12 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata,
   };
 
   primac.current = t => {
-    const prepoznate = parsirajTekst(t, 'posao').stavke;
-    // Ako cena ili količina nisu prepoznate, izgovoreno se upisuje kako jeste
-    dodaj(prepoznate?.length ? prepoznate : [{ opis: t.charAt(0).toUpperCase() + t.slice(1) }]);
+    const imaCenu = oRef.current.stavke.some(s => citajBroj(s.jed_cena));
+    const r = dopuniPosao(oRef.current.stavke.filter(upisana), t);
+    // Prva cena određuje valutu posla, a mešanje valuta se ne sabira prećutno
+    const druga = !!r.valuta && r.valuta !== o.valuta;
+    promeni({ stavke: r.stavke.map(stavka), ...(druga && !imaCenu ? { valuta: r.valuta } : {}) });
+    setGreska(druga && imaCenu ? { gde: 'stavke', tekst: `Izgovorili ste cenu u ${r.valuta === 'EUR' ? 'evrima' : 'dinarima'}, a ovaj posao je u ${r.valuta === 'EUR' ? 'dinarima' : 'evrima'}. Proverite poslednju cenu.` } : null);
   };
 
   const [pretplata, setPretplata] = useState<boolean | null>(null);
@@ -192,12 +195,11 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, onPretplata,
       </View>
 
       <Polje naziv="Napomene za klijenta" value={o.napomene} onChangeText={napomene => promeni({ napomene })} multiline />
-      <Dugme tekst={praviPdf ? 'Pravi se PDF...' : 'Napravi predračun u PDF-u'} onemoguceno={praviPdf} onPress={pdf} />
-      {pretplata === false && <Text style={st.uzPretplatu}>Predračun u PDF-u je deo pretplate.</Text>}
+      <Dugme tekst={praviPdf ? 'Pravi se PDF...' : pretplata === false ? 'Predračun u PDF-u (uz pretplatu)' : 'Napravi predračun u PDF-u'} onemoguceno={praviPdf} onPress={pdf} />
       {ponuda && (
         <PanelPretplate
           naslov="Predračun u PDF-u je deo pretplate"
-          tekst="Klijentu šaljete uredan predračun sa stavkama, PDV-om i ukupnim iznosom. Posao je već sačuvan, a kao tekst ga delite besplatno."
+          tekst="Klijentu šaljete uredan predračun sa stavkama, PDV-om i ukupnim iznosom. Posao je već sačuvan, a možete da ga pošaljete i kao tekst."
           onVise={onPretplata} onZatvori={() => setPonuda(false)}
         />
       )}
@@ -213,7 +215,6 @@ const st = stilovi(() => ({
   brojevi: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   pomoc: { fontSize: 14, lineHeight: 20, color: B.prigusen },
   greska: { fontSize: 15, lineHeight: 21, color: B.opasno },
-  uzPretplatu: { fontSize: 14, color: B.prigusen, textAlign: 'center', marginTop: -12 },
   nazivPolja: { fontSize: 14, fontWeight: '600', color: B.tekst },
   malo: { width: '100%', height: 48, borderWidth: 1, borderColor: B.linija, borderRadius: 10, backgroundColor: B.podloga, paddingHorizontal: 10, fontSize: 16, color: B.tekst },
   iznos: { fontSize: 17, fontWeight: '700', color: B.tekst, textAlign: 'right' },

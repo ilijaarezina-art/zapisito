@@ -155,19 +155,24 @@ function zahtevajAdmina($pdo): array {
     return $k;
 }
 
-const POCETNO_PROBA = 5;
+const POCETNO_PROBA = 10;
 const NAJVISE_PROBA = 100;
+/** Mogućnosti koje bez pretplate imaju ograničen broj proba. Svaka se broji za sebe. */
+const VRSTE_PROBA = ['posao', 'zakazano', 'slanje', 'pdf'];
 
 /** Podešavanja koja važe za sve korisnike. Dok ih administrator ne promeni, tabela ne mora ni da postoji. */
 function podesavanjaAplikacije($pdo): array {
-    $proba = POCETNO_PROBA;
+    $probe = array_fill_keys(VRSTE_PROBA, POCETNO_PROBA);
     try {
-        $v = $pdo->query("SELECT vrednost FROM podesavanja_aplikacije WHERE kljuc = 'probnih_snimanja'")->fetchColumn();
-        if ($v !== false && ctype_digit((string)$v)) $proba = min(NAJVISE_PROBA, (int)$v);
+        foreach ($pdo->query("SELECT kljuc, vrednost FROM podesavanja_aplikacije WHERE kljuc LIKE 'proba%'")->fetchAll(PDO::FETCH_KEY_PAIR) as $kljuc => $v) {
+            $vrsta = substr($kljuc, 6);
+            if (isset($probe[$vrsta]) && ctype_digit((string)$v)) $probe[$vrsta] = min(NAJVISE_PROBA, (int)$v);
+        }
     } catch (\Exception $e) {
         // Tabela se pravi pri prvoj izmeni
     }
-    return ["probnih_snimanja" => $proba];
+    // probnih_snimanja čitaju verzije do 1.0.28
+    return ["probe" => $probe, "probnih_snimanja" => $probe['posao']];
 }
 
 switch ($action) {
@@ -180,15 +185,20 @@ switch ($action) {
 
     case 'admin_podesavanja':
         zahtevajAdmina($pdo);
-        $proba = $input['probnih_snimanja'] ?? null;
-        if (!is_int($proba) || $proba < 0 || $proba > NAJVISE_PROBA) {
-            odgovoriGreskom(400, 'Broj proba mora da bude između 0 i ' . NAJVISE_PROBA . '.');
+        // Verzije do 1.0.28 šalju jedan broj za posao i termin
+        $probe = $input['probe'] ?? (isset($input['probnih_snimanja']) ? ['posao' => $input['probnih_snimanja'], 'zakazano' => $input['probnih_snimanja']] : null);
+        if (!is_array($probe) || !$probe) odgovoriGreskom(400, 'Nema podataka za čuvanje.');
+        foreach ($probe as $vrsta => $broj) {
+            if (!in_array($vrsta, VRSTE_PROBA, true) || !is_int($broj) || $broj < 0 || $broj > NAJVISE_PROBA) {
+                odgovoriGreskom(400, 'Broj proba mora da bude između 0 i ' . NAJVISE_PROBA . '.');
+            }
         }
         $pdo->exec("CREATE TABLE IF NOT EXISTS podesavanja_aplikacije (
             kljuc VARCHAR(64) NOT NULL PRIMARY KEY,
             vrednost VARCHAR(255) NOT NULL
         )");
-        $pdo->prepare("REPLACE INTO podesavanja_aplikacije (kljuc, vrednost) VALUES ('probnih_snimanja', ?)")->execute([(string)$proba]);
+        $upis = $pdo->prepare("REPLACE INTO podesavanja_aplikacije (kljuc, vrednost) VALUES (?, ?)");
+        foreach ($probe as $vrsta => $broj) $upis->execute(["proba_$vrsta", (string)$broj]);
         echo json_encode(["status" => "success", "podesavanja" => podesavanjaAplikacije($pdo)]);
         break;
 

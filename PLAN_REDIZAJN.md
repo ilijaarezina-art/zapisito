@@ -89,3 +89,12 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 
 - Nijedan ekran unosa ne otvara tastaturu sam. Otvara je dodir na polje ili „Dodaj stavku“. Ne vraćati fokus na polje pri otvaranju.
 - `public/index.html` je Expo šablon sa `interactive-widget=resizes-content`: u Chrome-u na telefonu „Govori“ ostaje iznad tastature.
+
+## 1.0.29: govor razume brojeve, probe za svaku mogućnost posebno
+
+- `reciUBrojeve` (parser.ts) pretvara „dvesta kvadrata po trista dinara“, „kilo i po“, „pola kile“ u cifre pre čitanja. „Sto“ je broj samo uz meru, novac ili „po“.
+- Posao: `dopuniPosao` čita više stavki iz jednog daha, a količina ili cena posle pauze dopunjava poslednju stavku. Što nije prepoznato ostaje kao naziv: nijedna reč ne sme da se izgubi.
+- Termin: tačni datumi, „sledeće nedelje“, „za 3 dana“, „u pola 5“, „u 15 do 6“. Od 1 do 5 bez „ujutru“ je popodne. Samo vreme zadržava dan, samo dan zadržava vreme.
+- Diktat: drugi dodir na „Zaustavi“ čeka isto gašenje; mikrofon koji se ne javi otvara se ponovo; posle 2 minuta tišine se gasi uz poruku. Android: Google-ov servis ako podrazumevani nije on.
+- Probe: `Proba` = posao, zakazano, slanje, pdf; svaka ima svoj brojač i svoj broj (početno 10), menja ih super admin u Podešavanjima. Troši se tek kad radnja uspe. Predračun ostaje samo uz pretplatu.
+- Stanje proba piše samo u „Nalog i pretplata“ i na mestu gde se troši. Ne vraćati isti ispis na druga mesta.

@@ -12,11 +12,10 @@ import {
   Modal,
   Platform
 } from 'react-native';
-import { citajDatum, mogucnosti, pisiDatum, POSLE_ISTEKA, pretplataVazi, stanjePretplate } from '../services/pretplata';
+import { citajDatum, pisiDatum, POSLE_ISTEKA, pretplataVazi, stanjePretplate } from '../services/pretplata';
 import { podesavanja } from '../services/podesavanja';
 import { KorisnikCache, StorageService } from '../services/storage';
 import { DEFAULT_API_URL } from '../services/sync';
-import BrojProba from '../ui/BrojProba';
 import PregledPretplate from '../ui/PregledPretplate';
 import { B, stilovi } from '../ui/tema';
 
@@ -252,7 +251,6 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
                 <Text style={styles.btnObjasnjenjeTekst}>{objasnjenje ? 'Sakrij objašnjenje' : 'Šta korisnik dobija uz pretplatu'}</Text>
               </TouchableOpacity>
               {objasnjenje && <PregledPretplate />}
-              {korisnik && <BrojProba korisnik={korisnik} />}
             </View>
           }
           contentContainerStyle={{ padding: 16, width: '100%', maxWidth: 760, alignSelf: 'center' }}
@@ -421,7 +419,7 @@ export default function AdminScreen({ onNazad }: { onNazad: () => void }) {
             </View>
 
             <Text style={styles.objasnjenje}>
-              {prekida ? POSLE_ISTEKA : `Korisnik dobija: ${mogucnosti(podesavanja().brojProba).filter(m => m.besplatno !== true).map(m => m.naziv.charAt(0).toLowerCase() + m.naziv.slice(1)).join(', ')}. Ostalo ima i besplatno. Promenu vidi pri sledećem povezivanju sa serverom.`}
+              {prekida ? POSLE_ISTEKA : 'Korisnik dobija sve mogućnosti bez ograničenja. Promenu vidi pri sledećem povezivanju sa serverom.'}
             </Text>
 
             {/* Dugme za potvrdu */}

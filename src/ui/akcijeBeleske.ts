@@ -6,12 +6,13 @@ import { osnovaOd, prazna } from '../services/sabloni';
 import { LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
 import { DANA_U_KORPI } from '../services/pregled';
 import type { Akcija } from './Panel';
+import { uzProbu } from './probe';
 import { potvrdi } from './tema';
 
 /** Sa ekrana beleške korpa vraća na početni ekran, pa se prvo kaže gde beleška ide. */
 export const potvrdiKorpu = () => potvrdi('Premestiti u korpu?', `Naći ćete je na početnom ekranu, u meniju, pod „Korpa“, još ${DANA_U_KORPI} dana.`, 'Premesti');
 
-/** Deljenje, izvoz i šablon su isti u svakom meniju. `daj` vraća poslednje sačuvano stanje. */
+/** Slanje, PDF i šablon su isti u svakom meniju. `daj` vraća poslednje sačuvano stanje. */
 export function akcijeDeljenja(tip: TipBeleske, daj: () => Promise<LokalniPodsetnik | null>): Akcija[] {
   const uz = (radi: (b: LokalniPodsetnik) => unknown) => async () => {
     try {
@@ -23,11 +24,11 @@ export function akcijeDeljenja(tip: TipBeleske, daj: () => Promise<LokalniPodset
     }
   };
   return [
-    { naziv: 'Podeli tekst', ikona: 'podeli', onPress: uz(podeliTekst) },
-    ...(tip === 'posao' ? [] : [{ naziv: 'Napravi PDF', ikona: 'dokument' as const, onPress: uz(b => podeliPdf(htmlBeleske(b), nazivFajla(b, 'pdf'))) }]),
-    ...(tip === 'beleska' ? [] : [{ naziv: 'Pošalji na WhatsApp', ikona: 'poruka' as const, onPress: uz(posaljiPoruku) }]),
+    { naziv: 'Pošalji kao tekst', opis: 'Viber, SMS, mejl ili druga aplikacija', proba: 'slanje', ikona: 'podeli', onPress: uz(b => uzProbu('slanje', () => podeliTekst(b))) },
+    ...(tip === 'posao' ? [] : [{ naziv: 'Napravi PDF', opis: 'Za štampu ili slanje', proba: 'pdf' as const, ikona: 'dokument' as const, onPress: uz(b => uzProbu('pdf', () => podeliPdf(htmlBeleske(b), nazivFajla(b, 'pdf')))) }]),
+    ...(tip === 'beleska' ? [] : [{ naziv: 'Pošalji na WhatsApp', proba: 'slanje' as const, ikona: 'poruka' as const, onPress: uz(b => uzProbu('slanje', () => posaljiPoruku(b))) }]),
     {
-      naziv: 'Sačuvaj kao šablon', ikona: 'sablon', onPress: uz(async b => {
+      naziv: 'Sačuvaj kao šablon', opis: 'Isti raspored za sledeći put', ikona: 'sablon', onPress: uz(async b => {
         const o = osnovaOd(b);
         await StorageService.napraviOd({ ...o, naslov: b.naslov || b.stavke?.find(s => s.opis.trim())?.opis || 'Šablon', meta: { ...o.meta, sablon: true } });
         Alert.alert('Šablon je sačuvan', 'Naći ćete ga na početnom ekranu, pod „Novo“.');

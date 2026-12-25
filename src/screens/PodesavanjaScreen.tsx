@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Podesavanja, promeniPodesavanja, usePodesavanja } from '../services/podesavanja';
-import { opisProba, ostaloProba } from '../services/pretplata';
 import { KorisnikCache, StorageService } from '../services/storage';
 import BiracVremena from '../ui/BiracVremena';
 import BrojProba from '../ui/BrojProba';
@@ -16,11 +15,6 @@ const uDatum = (minuta: number) => new Date(new Date().setHours(0, minuta, 0, 0)
 export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { korisnik: KorisnikCache | null; onNazad: () => void; onNalog: () => void }) {
   const ivice = useSafeAreaInsets();
   const p = usePodesavanja();
-  const [probe, setProbe] = useState<string[] | null>(null); // null uz pretplatu
-  useEffect(() => {
-    Promise.all([StorageService.imaPretplatu(), StorageService.getProbe()]).then(([ima, x]) => setProbe(ima ? null : x));
-  }, []);
-
   function izbor<K extends keyof Podesavanja>(kljuc: K, naziv: string, opcije: [Podesavanja[K], string][]) {
     return (
       <View style={st.polje}>
@@ -99,7 +93,6 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog }: { kori
         <View style={st.blok}>
           <Text style={st.podnaslov} accessibilityRole="header">Unos glasom</Text>
           {izbor('pauza', 'Nova stavka počinje posle pauze od', [[2, '2 sekunde'], [3, '3 sekunde'], [5, '5 sekundi']])}
-          {probe && <Text style={st.tekst}>{opisProba(ostaloProba(probe, p.brojProba), p.brojProba)}</Text>}
         </View>
 
         <View style={st.blok}>

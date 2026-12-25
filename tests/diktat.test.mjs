@@ -79,11 +79,12 @@ test('odbijen mikrofon staje, bez beskonacnog pokretanja', sa(async tik => {
   const { dik, motor, log, d } = pripremi(); await dik.pokreni(); d().greska('not-allowed'); d().kraj(); tik(5000);
   assert.deepEqual(log.greske, ['not-allowed']); assert.equal(motor.sesija, 1); assert.equal(dik.radi, false);
 }));
-test('tisina nije greska, ali posle 60s se gasi', sa(async tik => {
+test('tisina nije greska, ali posle 2 minuta se gasi', sa(async tik => {
   const { dik, motor, log, d } = pripremi({ naStani: x => x.kraj() }); await dik.pokreni();
   for (let i = 0; i < 9; i++) { tik(5000); d().greska('no-speech'); d().kraj(); tik(300); await null; }
   assert.equal(dik.radi, true); assert.equal(motor.sesija, 10);
-  tik(20000); await null; await null; assert.equal(dik.radi, false); assert.deepEqual(log.greske, []);
+  assert.deepEqual(log.greske, []);
+  tik(80000); for (let i = 0; i < 6; i++) await null; assert.equal(dik.radi, false); assert.deepEqual(log.greske, ['tisina']);
 }));
 test('stalni trenutni prekidi se prijave', sa(async tik => {
   const { dik, log, d } = pripremi(); await dik.pokreni();
@@ -148,3 +149,22 @@ test('kratka pauza ne deli', sa(async tik => {
   d().rezultat('prvi', false); tik(2500); d().rezultat('prvi drugi', false); tik(2500); d().rezultat('prvi drugi treći', true);
   assert.equal(log.tekst, 'prvi drugi treći');
 }));
+test('drugi dodir na Zaustavi ne preseca poslednje reci', sa(async () => {
+  const { dik, d } = pripremi(); await dik.pokreni(); d().rezultat('dva hleba i ml', false);
+  const a = dik.zaustavi(), b = dik.zaustavi(); d().rezultat('dva hleba i mleko', true); d().kraj();
+  assert.deepEqual(await Promise.all([a, b]), ['dva hleba i mleko', 'dva hleba i mleko']);
+}));
+test('mikrofon koji se ne javi posle prekida otvara se ponovo', sa(async tik => {
+  const { dik, motor, log, d } = pripremi(); await dik.pokreni(); tik(5000); assert.equal(motor.sesija, 1); // korisnik jos odobrava mikrofon
+  d().pocetak(); d().rezultat('hleb', true); d().kraj(); tik(300); assert.equal(motor.sesija, 2);
+  tik(4100); tik(300); assert.equal(motor.sesija, 3); d().pocetak(); d().rezultat('mleko', true); assert.match(log.tekst, /hleb\s+mleko/);
+}));
+test('neuspelo otvaranje se ponavlja, pa javlja', sa(async tik => {
+  const { dik, motor, log } = pripremi(); let puta = 0; motor.pokreni = async () => { puta++; throw new Error('InvalidState'); };
+  await dik.pokreni(); for (let i = 0; i < 12; i++) { tik(3000); await null; await null; }
+  assert.equal(puta, 6); assert.deepEqual(log.greske, ['prekidi']);
+}));
+test('ponovljena celina sa ispravljenom poslednjom reci', () => {
+  const s = new SastavljacGovora(true); s.primi('kupi hleb i mlek', true); s.primi('kupi hleb i mleko i jaja', true);
+  assert.equal(s.stanje().tekst, 'kupi hleb i mlek i jaja');
+});

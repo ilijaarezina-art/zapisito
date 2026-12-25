@@ -3,7 +3,9 @@ import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ikona, { NazivIkone } from './Ikona';
 import { Dugme } from './Dugmad';
+import { useProbe } from './probe';
 import { B, boje, stilovi } from './tema';
+import type { Proba } from '../services/pretplata';
 
 /** Panel koji izlazi sa dna ekrana. Dugme "nazad" ga zatvara. */
 export function Panel({ naslov, onZatvori, children }: { naslov: string; onZatvori: () => void; children: React.ReactNode }) {
@@ -21,12 +23,13 @@ export function Panel({ naslov, onZatvori, children }: { naslov: string; onZatvo
   );
 }
 
-export interface Akcija { naziv: string; ikona: NazivIkone; opasno?: boolean; onPress: () => void; }
+export interface Akcija { naziv: string; /** Šta radi, ako naziv nije dovoljan. */ opis?: string; /** Broji se kao proba, pa piše koliko je ostalo. */ proba?: Proba; ikona: NazivIkone; opasno?: boolean; onPress: () => void; }
 
 export function PanelAkcija({ naslov, akcije, onZatvori }: { naslov: string; akcije: Akcija[]; onZatvori: () => void }) {
+  const probe = useProbe();
   return (
     <Panel naslov={naslov} onZatvori={onZatvori}>
-      {akcije.map(a => (
+      {akcije.map((a, i) => (
         <Pressable
           key={a.naziv}
           accessibilityRole="button"
@@ -34,7 +37,11 @@ export function PanelAkcija({ naslov, akcije, onZatvori }: { naslov: string; akc
           style={({ pressed }) => [st.akcija, pressed && { backgroundColor: B.podloga }]}
         >
           <Ikona naziv={a.ikona} boja={a.opasno ? B.opasno : B.prigusen} />
-          <Text style={[st.akcijaTekst, a.opasno && { color: B.opasno }]}>{a.naziv}</Text>
+          <View style={{ flex: 1, minWidth: 0, paddingVertical: 6 }}>
+            <Text style={[st.akcijaTekst, a.opasno && { color: B.opasno }]}>{a.naziv}</Text>
+            {!!a.opis && <Text style={st.akcijaOpis}>{a.opis}</Text>}
+            {!!a.proba && akcije.findIndex(x => x.proba === a.proba) === i && !!probe.opis(a.proba) && <Text style={st.akcijaProba}>{probe.opis(a.proba)}</Text>}
+          </View>
         </Pressable>
       ))}
     </Panel>
@@ -110,6 +117,8 @@ const st = stilovi(() => ({
   naslov: { fontSize: 18, fontWeight: '700', color: B.tekst, marginBottom: 8 },
   akcija: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 52, borderRadius: 10, paddingHorizontal: 4 },
   akcijaTekst: { fontSize: 16, color: B.tekst, flexShrink: 1 },
+  akcijaOpis: { fontSize: 14, lineHeight: 19, color: B.prigusen },
+  akcijaProba: { fontSize: 14, lineHeight: 19, fontWeight: '600', color: B.akcenat },
   boje: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingVertical: 12 },
   boja: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   novaOznaka: { flexDirection: 'row', gap: 8, marginVertical: 8 },
