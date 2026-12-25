@@ -142,6 +142,19 @@ export const VoiceService = {
     }
   },
 
+  /** Traži mikrofon unapred, uz objašnjenje. `nema`: govor ovde uopšte ne radi. */
+  async traziDozvolu(): Promise<'da' | 'ne' | 'nema'> {
+    if (!(await this.isAvailable())) return 'nema';
+    try {
+      if (Platform.OS !== 'web') return (await Modul.requestPermissionsAsync())?.granted ? 'da' : 'ne';
+      const zvuk = await navigator.mediaDevices.getUserMedia({ audio: true });
+      zvuk.getTracks().forEach(t => t.stop());
+      return 'da';
+    } catch (e) {
+      return 'ne';
+    }
+  },
+
   /** Pokreće diktat. Istovremeno može da radi samo jedan. */
   async diktiraj(opcije: OpcijeDiktata): Promise<boolean> {
     aktivni?.prekini();

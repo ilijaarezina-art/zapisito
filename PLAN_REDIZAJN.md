@@ -145,3 +145,10 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 ## 1.0.36: izbor pod „Novo“
 
 - Svaka vrsta je kartica u svojoj boji, po dve u redu (`PanelSablona`). Boje su iz palete beležaka. Od 1.0.37 kartica ima i ikonicu, na izričit zahtev; šabloni ostaju bez nje. Pokret se ne prikazuje kad je u telefonu isključen.
+
+## 1.0.38: boje vrsta, „Danas“, upoznavanje
+
+- `ui/izgled.ts` je jedino mesto za boju i ikonicu vrste. Beleška bez izabrane boje dobija boju vrste; to se ne upisuje u belešku. „Bez boje“ ostaje belo.
+- „Danas“ (`ui/Danas.tsx`): današnji termini i podsetnici (`danasnje`) i poslovi za naplatu (`neplaceni`). Ne vidi se kad je prazan, u pretrazi i filteru, i može da se isključi u Podešavanjima.
+- `meta.naplaceno` je vreme naplate posla. Usklađuje se između uređaja i ulazi u rezervnu kopiju. Arhivirani poslovi se ne računaju.
+- `UpoznavanjeScreen` se prikazuje jednom, samo bez naloga i bez beležaka. Mikrofon se traži uz objašnjenje. Ponovo se otvara iz Podešavanja.

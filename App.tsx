@@ -7,7 +7,7 @@ import { naBrzoSnimanje } from './src/services/brzoSnimanje';
 import type { BrzaVrsta } from './src/services/precice';
 import { UGRADJENI } from './src/services/sabloni';
 import { proveriAzuriranje } from './src/services/azuriranje';
-import { ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
+import { podesavanja, promeniPodesavanja, ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
 import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
 import { tipBeleske } from './src/services/pregled';
 import { KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from './src/services/storage';
@@ -23,6 +23,7 @@ import NalogScreen from './src/screens/NalogScreen';
 import ObrazacScreen from './src/screens/ObrazacScreen';
 import PodesavanjaScreen from './src/screens/PodesavanjaScreen';
 import PravilaScreen from './src/screens/PravilaScreen';
+import UpoznavanjeScreen from './src/screens/UpoznavanjeScreen';
 import PocetnaScreen from './src/screens/PocetnaScreen';
 import Zastita from './src/ui/Zastita';
 import { Dugme, DugmeIkona } from './src/ui/Dugmad';
@@ -34,6 +35,7 @@ type Ekran =
   | { ime: 'obrazac'; uuid: string }
   | { ime: 'nalog' }
   | { ime: 'podesavanja' }
+  | { ime: 'upoznavanje'; iz?: 'podesavanja' }
   | { ime: 'prijava'; /** Beleška u koju se vraća posle prijave. */ povratak?: Ekran }
   | { ime: 'admin' }
   | { ime: 'greske' }
@@ -55,11 +57,16 @@ function Aplikacija() {
   postaviEkran(spremno ? ekran.ime : 'pokretanje');
 
   useEffect(() => {
-    Promise.all([StorageService.getKorisnik(), StorageService.getNacrt(), ucitajPodesavanja()]).then(([k, nacrt]) => {
+    Promise.all([StorageService.getKorisnik(), StorageService.getNacrt(), ucitajPodesavanja()]).then(async ([k, nacrt]) => {
       setKorisnik(k);
       // Nedovršeno snimanje iz verzija pre 1.0.27 postaje obična beleška
       if (nacrt?.tekst.trim()) {
         StorageService.napraviBelesku(nacrt.tekst).then(async b => { await StorageService.obrisiNacrt(); idiNa({ ime: 'beleska', uuid: b.uuid_lokalni }); });
+      }
+      // Samo onome ko je tek došao, i samo jednom
+      if (!podesavanja().upoznat) {
+        promeniPodesavanja({ upoznat: true });
+        if (!k && !nacrt?.tekst.trim() && !(await StorageService.getSviPodsetnici()).length) idiNa({ ime: 'upoznavanje' });
       }
       setSpremno(true);
       SyncService.osveziPodesavanja();
@@ -199,7 +206,8 @@ function Aplikacija() {
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}
-          {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'podesavanja' })} />}
+          {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} onUpoznavanje={() => idiNa({ ime: 'upoznavanje', iz: 'podesavanja' })} onPravila={() => idiNa({ ime: 'pravila', iz: 'podesavanja' })} />}
+          {ekran.ime === 'upoznavanje' && <UpoznavanjeScreen onKraj={() => (ekran.iz ? idiNa({ ime: ekran.iz }) : naPocetnu())} />}
           {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); if (k.privremena_lozinka) naNalog(); else izPrijave(ekran.povratak); }} onNazad={() => izPrijave(ekran.povratak)} />}
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} onGreske={() => idiNa({ ime: 'greske' })} onPravila={() => idiNa({ ime: 'pravila', iz: 'admin' })} />}
           {ekran.ime === 'greske' && korisnik && <GreskeScreen korisnik={korisnik} onNazad={naAdmin} />}

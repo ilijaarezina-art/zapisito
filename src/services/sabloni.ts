@@ -41,20 +41,20 @@ export function kategorija(b: LokalniPodsetnik): Vrsta {
 export const poKategorijama = (sve: LokalniPodsetnik[]) =>
   KATEGORIJE.map(k => ({ ...k, beleske: sve.filter(b => kategorija(b) === k.vrsta) })).filter(k => k.beleske.length > 0);
 
-export const UGRADJENI: { naziv: string; opis: string; napravi: (sada: Date) => Osnova }[] = [
+export const UGRADJENI: { vrsta: Vrsta; naziv: string; opis: string; napravi: (sada: Date) => Osnova }[] = [
   // Prazna beleška je posebno, a ovaj redosled je u izboru „Novo“
   {
-    naziv: 'Zapisnik', opis: 'Prisutni, teme, dogovoreno, zaduženja',
+    vrsta: 'zapisnik', naziv: 'Zapisnik', opis: 'Prisutni, teme, dogovoreno, zaduženja',
     napravi: d => ({
       tip_zabelezke: 'beleska',
       naslov: `Zapisnik, ${d.getDate()}. ${d.getMonth() + 1}. ${d.getFullYear()}.`,
       stavke: POLJA_ZAPISNIKA.map(p => stavka(upisiPolje(p.naziv, '')))
     })
   },
-  { naziv: 'Lista', opis: 'Stavke sa kućicama za štikliranje', napravi: () => ({ tip_zabelezke: 'beleska', meta: { kucice: true } }) },
-  { naziv: 'Nabavka', opis: 'Artikli i količine', napravi: () => ({ tip_zabelezke: 'nabavka' }) },
-  { naziv: 'Posao', opis: 'Materijal, radovi, cene i PDV', napravi: () => ({ tip_zabelezke: 'posao', obracunaj_pdv: true }) },
-  { naziv: 'Termin', opis: 'Klijent, vreme i adresa', napravi: () => ({ tip_zabelezke: 'zakazano' }) }
+  { vrsta: 'lista', naziv: 'Lista', opis: 'Stavke sa kućicama za štikliranje', napravi: () => ({ tip_zabelezke: 'beleska', meta: { kucice: true } }) },
+  { vrsta: 'nabavka', naziv: 'Nabavka', opis: 'Artikli i količine', napravi: () => ({ tip_zabelezke: 'nabavka' }) },
+  { vrsta: 'posao', naziv: 'Posao', opis: 'Materijal, radovi, cene i PDV', napravi: () => ({ tip_zabelezke: 'posao', obracunaj_pdv: true }) },
+  { vrsta: 'zakazano', naziv: 'Termin', opis: 'Klijent, vreme i adresa', napravi: () => ({ tip_zabelezke: 'zakazano' }) }
 ];
 
 /** Ono što se prenosi u šablon i iz njega: sadržaj bez klijenta, rokova, podsetnika i kvačica. */

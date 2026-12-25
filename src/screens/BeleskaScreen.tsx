@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PrevlacivaLista from '../components/PrevlacivaLista';
-import { podesavanja, usePodesavanja } from '../services/podesavanja';
+import { podesavanja, usePodesavanja, Vrsta } from '../services/podesavanja';
 import { postaviPodsetnik } from '../services/podsetnici';
 import { opisPodsetnika, prepoznajPodsetnik, Podsetnik } from '../services/podsetnikLogika';
 import type { Proba } from '../services/pretplata';
@@ -18,6 +18,7 @@ import PanelPodsetnik from '../ui/PanelPodsetnik';
 import { useTraka } from '../ui/Traka';
 import { akcijeDeljenja, potvrdiKorpu } from '../ui/akcijeBeleske';
 import { potrosi, smeProbu, useProbe, uzProbu } from '../ui/probe';
+import { kljucBoje } from '../ui/izgled';
 import { B, boja, pauzaRecima, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 interface Props {
@@ -274,7 +275,7 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
     : kucice ? 'Dodirnite „Govori“ i recite prvu stavku, napravite pauzu, pa sledeću. Možete i da kucate. Kad nešto završite, dodirnite kućicu ispred.'
     : 'Dodirnite „Govori“ i pričajte, ili kucajte. Recite i: podseti me sutra u 10.';
   useEffect(() => { if (ucitano && snimaj) govoriStavke(); }, [ucitano]);
-  const c = boja(meta.boja);
+  const c = boja(kljucBoje(meta.boja, kljucGovora as Vrsta));
   const podsetnik = opisPodsetnika({ meta } as LokalniPodsetnik);
 
   const deljenje = akcijeDeljenja(nabavka ? 'nabavka' : 'beleska', async () => { const id = await sacuvaj(); return id ? StorageService.getPodsetnik(id) : null; });
@@ -442,7 +443,7 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
           onSacuvaj={async p => { p ? uzProbu('podsetnici', () => podesiPodsetnik(p), await osiguraj()) : podesiPodsetnik(null); }}
         />
       )}
-      {panel === 'boja' && <PanelBoja izabrana={meta.boja} onIzaberi={k => promeniMetu({ boja: k })} onZatvori={() => setPanel(null)} />}
+      {panel === 'boja' && <PanelBoja izabrana={kljucBoje(meta.boja, kljucGovora as Vrsta)} onIzaberi={k => promeniMetu({ boja: k })} onZatvori={() => setPanel(null)} />}
       {panel === 'oznake' && <PanelOznaka sve={oznake} izabrane={meta.oznake || []} onPromena={o => promeniMetu({ oznake: o })} onZatvori={() => setPanel(null)} />}
       {panel === 'podeli' && <PanelAkcija naslov="Pošalji ili sačuvaj" akcije={deljenje} onZatvori={() => setPanel(null)} />}
       {panel === 'jos' && (

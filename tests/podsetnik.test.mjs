@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { okidac, opisPodsetnika, opisVremena, pojava, prepoznajPodsetnik, sledeci } from '../src/services/podsetnikLogika.ts';
+import { danasnje, okidac, opisPodsetnika, opisVremena, pojava, prepoznajPodsetnik, sledeci } from '../src/services/podsetnikLogika.ts';
 const D = (...a) => new Date(...a);
 const b = (podsetnik, x = {}, meta = {}) => ({ uuid_lokalni: 'a', ...x, meta: { podsetnik, ...meta } });
 const kada = d => d.toISOString();
@@ -70,4 +70,19 @@ test('izabrano vreme za jutro i vece', () => {
   isto(t('podseti me sutra uveče u 8'), D(2026, 11, 24, 20)); // izgovoreni sat je jaci
   isto(t('podseti me sutra popodne'), D(2026, 11, 24, 17));
   assert.equal(t('podseti me na hleb'), null);
+});
+test('danas: termini i podsetnici, prosli na kraju', () => {
+  const sada = D(2026, 11, 25, 12);
+  const t = (id, d, x = {}, m = {}) => ({ uuid_lokalni: id, tip_zabelezke: 'zakazano', rok_datum: kada(d), ...x, meta: m });
+  const p = (id, d, ponavljanje = 'ne') => ({ uuid_lokalni: id, tip_zabelezke: 'beleska', meta: { podsetnik: { kada: kada(d), ponavljanje } } });
+  const r = danasnje([
+    t('prosao', D(2026, 11, 25, 9)), t('kasnije', D(2026, 11, 25, 18)), t('ponoc', D(2026, 11, 26, 0)), t('juce', D(2026, 11, 24, 23, 59)),
+    p('rano', D(2026, 11, 25, 0)), p('uskoro', D(2026, 11, 25, 12, 30)), p('stari', D(2026, 11, 20, 9)), p('svaki', D(2026, 10, 1, 13), 'dan'),
+    t('sa', D(2026, 11, 25, 15), {}, { podsetnik: { pre: 60 } }), t('sutra', D(2026, 11, 26, 10), {}, { podsetnik: { pre: 1440 } }),
+    { uuid_lokalni: 'posao', tip_zabelezke: 'posao', rok_datum: kada(sada), meta: {} }, t('los', D(2026, 11, 25), { rok_datum: 'glupost' })
+  ], sada);
+  assert.deepEqual(r.map(x => x.b.uuid_lokalni), ['uskoro', 'svaki', 'sa', 'kasnije', 'rano', 'prosao', 'sutra']);
+  assert.deepEqual(r.map(x => x.prosao), [false, false, false, false, true, true, true]);
+  assert.equal(r.find(x => x.b.uuid_lokalni === 'sa').vrsta, 'termin');
+  assert.equal(r.find(x => x.b.uuid_lokalni === 'sutra').vrsta, 'podsetnik');
 });

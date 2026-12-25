@@ -15,6 +15,15 @@ export const esc = (t: unknown) =>
 /** Iznos koji klijent plaća, isti kao "Ukupno" na ekranu. */
 export const zaNaplatu = (b: LokalniPodsetnik) => (b.obracunaj_pdv && b.ukupno_sa_pdv ? b.ukupno_sa_pdv : b.iznos) || 0;
 
+/** Poslovi sa cenom koji nisu označeni kao naplaćeni, i zbir po valuti. */
+export function neplaceni(beleske: LokalniPodsetnik[]): { poslovi: LokalniPodsetnik[]; zbir: string } {
+  const poslovi = beleske.filter(b => (b.tip_zabelezke || 'posao') === 'posao' && !b.meta?.naplaceno && zaNaplatu(b) > 0);
+  const po = new Map<string, number>();
+  poslovi.forEach(b => po.set(b.valuta, (po.get(b.valuta) || 0) + zaNaplatu(b)));
+  return { poslovi, zbir: [...po].map(([v, n]) => `${cifra(n)} ${v}`).join(' + ') };
+}
+export const poslovaCeka = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'posao čeka' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'posla čekaju' : 'poslova čeka'} naplatu`;
+
 const saKucicama = (b: LokalniPodsetnik) => b.tip_zabelezke === 'nabavka' || !!b.meta?.kucice;
 const pune = (b: LokalniPodsetnik) => (b.stavke || []).filter(s => (s.opis || '').trim());
 
@@ -144,6 +153,7 @@ export function procitajKopiju(sadrzaj: string): LokalniPodsetnik[] {
           ...(typeof m.boja === 'string' ? { boja: m.boja } : {}),
           ...(Array.isArray(m.oznake) ? { oznake: m.oznake.filter((o: any) => typeof o === 'string') } : {}),
           ...(typeof m.arhivirana === 'boolean' ? { arhivirana: m.arhivirana } : {}),
+          ...(vreme(m.naplaceno) ? { naplaceno: m.naplaceno } : {}),
           zakacena: !!m.zakacena, kucice: !!m.kucice, obrisana: vreme(m.obrisana), sablon: !!m.sablon,
           podsetnik: p && {
             ...(vreme(p.kada) ? { kada: p.kada } : {}),

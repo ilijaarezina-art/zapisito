@@ -31,12 +31,16 @@ export interface Podesavanja {
   probe: Pravila;
   /** Da li se izveštaji o greškama šalju. */
   izvestaji: boolean;
+  /** Pregled „Danas“ na vrhu početnog ekrana. */
+  danas: boolean;
+  /** Upoznavanje je već ponuđeno na ovom uređaju. */
+  upoznat: boolean;
 }
 
 const POCETNA: Podesavanja = {
   tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', grupisanje: 'kategorije', skupljene: '', redosled: 'pravljenje',
   zavrseneNaKraj: true, pauza: 3, jutro: 540, vece: 1200, ponudaSklonjena: 0,
-  probe: pocetneProbe(), izvestaji: true
+  probe: pocetneProbe(), izvestaji: true, danas: true, upoznat: false
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
   tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'], grupisanje: ['kategorije', 'zajedno'],

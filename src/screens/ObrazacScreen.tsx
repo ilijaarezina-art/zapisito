@@ -166,6 +166,16 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: strin
         <PanelAkcija
           naslov={termin ? 'Termin' : 'Posao'} onZatvori={() => setPanel(null)}
           akcije={[
+            ...(termin ? [] : [{
+              naziv: beleska.meta?.naplaceno ? 'Vrati u „Za naplatu“' : 'Označi kao naplaćeno', ikona: 'kvaka' as const,
+              onPress: async () => {
+                const naplaceno = beleska.meta?.naplaceno ? null : new Date().toISOString();
+                setBeleska(b => b && { ...b, meta: { ...b.meta, naplaceno } });
+                await upisi();
+                await StorageService.azurirajMetu(uuid, { naplaceno });
+                pokazi(naplaceno ? 'Posao je naplaćen.' : 'Posao čeka naplatu.');
+              }
+            }]),
             { naziv: 'Premesti u korpu', ikona: 'korpa', opasno: true, onPress: async () => { if (!(await potvrdiKorpu())) return; await upisi(); await StorageService.azurirajMetu(uuid, { obrisana: new Date().toISOString() }); onNazad(); } }
           ]}
         />

@@ -4,12 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import KarticaBeleske from '../components/KarticaBeleske';
 import { promeniPodesavanja, usePodesavanja } from '../services/podesavanja';
 import { postaviPodsetnik, uskladiPodsetnike } from '../services/podsetnici';
-import { sledeci } from '../services/podsetnikLogika';
-import { Osnova, poKategorijama, prazna } from '../services/sabloni';
+import { neplaceni } from '../services/dokumenti';
+import { danasnje, sledeci } from '../services/podsetnikLogika';
+import { kategorija, Osnova, poKategorijama, prazna } from '../services/sabloni';
 import { DANA_U_KORPI, izdvoji, poredjaj, Prikaz, sveOznake, tipBeleske, uArhivi, uKolone, uKorpi, zaTrajnoBrisanje } from '../services/pregled';
 import { LicencaCache, KorisnikCache, LokalniPodsetnik, StorageService, TipBeleske } from '../services/storage';
 import { ponudaPretplate } from '../services/pretplata';
 import { SyncService } from '../services/sync';
+import { Danas, PanelNaplate } from '../ui/Danas';
+import { kljucBoje } from '../ui/izgled';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
 import { Akcija, PanelAkcija, PanelBoja, PanelOznaka } from '../ui/Panel';
@@ -45,7 +48,7 @@ export default function PocetnaScreen(p: Props) {
   const [prosirene, setProsirene] = useState<string[]>([]); // kategorije prikazane u celini
   const [oznaka, setOznaka] = useState<string | null>(null);
   const [samoPodsetnici, setSamoPodsetnici] = useState(false);
-  const [panel, setPanel] = useState<{ vrsta: 'meni' | 'nova' | 'akcije' | 'boja' | 'oznake' | 'podsetnik'; uuid?: string } | null>(null);
+  const [panel, setPanel] = useState<{ vrsta: 'meni' | 'nova' | 'akcije' | 'boja' | 'oznake' | 'podsetnik' | 'naplata'; uuid?: string } | null>(null);
   const [ponisti, setPonisti] = useState<{ tekst: string; vrati: () => Promise<void> } | null>(null);
   const [potrebnaPrijava, setPotrebnaPrijava] = useState(false);
 
@@ -110,7 +113,7 @@ export default function PocetnaScreen(p: Props) {
   };
   useEffect(() => () => clearTimeout(tajmer.current), []);
 
-  const { redosled, raspored, grupisanje, skupljene, ponudaSklonjena, probe: pravila } = usePodesavanja();
+  const { redosled, raspored, grupisanje, skupljene, ponudaSklonjena, probe: pravila, danas } = usePodesavanja();
   const sve = useMemo(() => poredjaj((beleske || []).filter(b => !b.meta?.sablon), redosled), [beleske, redosled]);
   const sabloni = useMemo(() => (beleske || []).filter(b => b.meta?.sablon), [beleske]);
   const { zakacene, ostale } = useMemo(() => {
@@ -127,6 +130,22 @@ export default function PocetnaScreen(p: Props) {
   // Oznaka po kojoj se filtrira možda više ne postoji
   useEffect(() => { if (oznaka && !oznake.includes(oznaka)) setOznaka(null); }, [oznake, oznaka]);
   useEffect(() => { if (samoPodsetnici && beleske && !prikaziPodsetnike) setSamoPodsetnici(false); }, [prikaziPodsetnike, samoPodsetnici]);
+
+  // Vreme teče i dok je ekran otvoren: termin prođe, a posle ponoći je novi dan
+  const [sada, setSada] = useState(() => new Date());
+  useEffect(() => {
+    if (!p.aktivan) return;
+    const osvezi = () => setSada(new Date());
+    osvezi();
+    const t = setInterval(osvezi, 60000);
+    const a = AppState.addEventListener('change', s => { if (s === 'active') osvezi(); });
+    return () => { clearInterval(t); a.remove(); };
+  }, [p.aktivan, beleske]);
+  const { danasStavke, naplata } = useMemo(() => {
+    const r = izdvoji(sve, { prikaz: 'beleske' });
+    const l = [...r.zakacene, ...r.ostale];
+    return { danasStavke: danasnje(l, sada), naplata: neplaceni(l) };
+  }, [sve, sada]);
 
   const izabrana = panel?.uuid ? sve.find(b => b.uuid_lokalni === panel.uuid) : undefined;
   const [visinaDna, setVisinaDna] = useState(31 + ivice.bottom); // dugmad stoje iznad reda sa verzijom
@@ -148,6 +167,12 @@ export default function PocetnaScreen(p: Props) {
     await izmeni(b, { arhivirana: u, zakacena: u ? false : zakacena });
     ponudiPonistavanje(u ? 'Beleška je u arhivi.' : 'Beleška je vraćena iz arhive.', () => izmeni(b, { arhivirana: !u, zakacena }));
   };
+  const naplati = async (b: LokalniPodsetnik, da: boolean) => {
+    if (da && naplata.poslovi.length === 1) setPanel(null);
+    const pre = b.meta?.naplaceno ?? null;
+    await izmeni(b, { naplaceno: da ? new Date().toISOString() : null });
+    ponudiPonistavanje(da ? 'Posao je naplaćen.' : 'Posao čeka naplatu.', () => izmeni(b, { naplaceno: pre }));
+  };
   const obrisiZauvek = async (za: LokalniPodsetnik[], naslov: string) => {
     if (!(await potvrdi(naslov, 'Ovo ne može da se vrati.', 'Obriši'))) return;
     for (const b of za) await StorageService.obrisiPodsetnik(b.uuid_lokalni);
@@ -168,6 +193,10 @@ export default function PocetnaScreen(p: Props) {
         naziv: b.meta?.zakacena ? 'Otkači sa vrha' : 'Zakači na vrh', ikona: 'zakaci' as const,
         onPress: () => izmeni(b, { zakacena: !b.meta?.zakacena })
       }]),
+      ...(tipBeleske(b) === 'posao' && !arhivirana ? [{
+        naziv: b.meta?.naplaceno ? 'Vrati u „Za naplatu“' : 'Označi kao naplaćeno', ikona: 'kvaka' as const,
+        onPress: () => { naplati(b, !b.meta?.naplaceno); }
+      }] : []),
       { naziv: 'Podsetnik', proba: 'podsetnici', ikona: 'zvono', onPress: async () => (b.meta?.podsetnik || (await smeProbu('podsetnici', b.uuid_lokalni))) && setPanel({ vrsta: 'podsetnik', uuid: b.uuid_lokalni }) },
       { naziv: 'Boja', ikona: 'boja', onPress: () => setPanel({ vrsta: 'boja', uuid: b.uuid_lokalni }) },
       { naziv: 'Oznake', ikona: 'oznaka', onPress: () => setPanel({ vrsta: 'oznake', uuid: b.uuid_lokalni }) },
@@ -276,6 +305,10 @@ export default function PocetnaScreen(p: Props) {
           </View>
         )}
 
+        {danas && prikaz === 'beleske' && !filtrirano && beleske && (
+          <Danas stavke={danasStavke} naplata={naplata} sada={sada} onOtvori={otvori} onNaplata={() => setPanel({ vrsta: 'naplata' })} />
+        )}
+
         {ponuda && (
           <View style={st.ponuda}>
             <Text style={st.ponudaNaslov}>{ponuda.naslov}</Text>
@@ -358,11 +391,14 @@ export default function PocetnaScreen(p: Props) {
           }} onZatvori={zatvoriPanel}
         />
       )}
+      {panel?.vrsta === 'naplata' && naplata.poslovi.length > 0 && (
+        <PanelNaplate poslovi={naplata.poslovi} onOtvori={otvori} onNaplaceno={b => naplati(b, true)} onZatvori={zatvoriPanel} />
+      )}
       {panel?.vrsta === 'akcije' && izabrana && (
         <PanelAkcija naslov={izabrana.naslov || izabrana.stavke?.[0]?.opis || 'Beleška'} akcije={akcijeZa(izabrana)} onZatvori={zatvoriPanel} />
       )}
       {panel?.vrsta === 'boja' && izabrana && (
-        <PanelBoja izabrana={izabrana.meta?.boja} onIzaberi={k => izmeni(izabrana, { boja: k })} onZatvori={zatvoriPanel} />
+        <PanelBoja izabrana={kljucBoje(izabrana.meta?.boja, kategorija(izabrana))} onIzaberi={k => izmeni(izabrana, { boja: k })} onZatvori={zatvoriPanel} />
       )}
       {panel?.vrsta === 'oznake' && izabrana && (
         <PanelOznaka sve={oznake} izabrane={izabrana.meta?.oznake || []} onPromena={o => izmeni(izabrana, { oznake: o })} onZatvori={zatvoriPanel} />

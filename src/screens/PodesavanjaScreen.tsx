@@ -13,7 +13,7 @@ import { B, jeTamna, POZADINE, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 
 const uDatum = (minuta: number) => new Date(new Date().setHours(0, minuta, 0, 0));
 
-export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravila }: { korisnik: KorisnikCache | null; onNazad: () => void; onNalog: () => void; onPravila: () => void }) {
+export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravila, onUpoznavanje }: { korisnik: KorisnikCache | null; onNazad: () => void; onNalog: () => void; onPravila: () => void; onUpoznavanje: () => void }) {
   const ivice = useSafeAreaInsets();
   const p = usePodesavanja();
   function izbor<K extends keyof Podesavanja>(kljuc: K, naziv: string, opcije: [Podesavanja[K], string][]) {
@@ -92,6 +92,7 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
           {izbor('raspored', 'Prikaz', [['kartice', 'Kartice'], ['lista', 'Lista']])}
           {izbor('grupisanje', 'Početni ekran', [['kategorije', 'Po kategorijama'], ['zajedno', 'Sve zajedno']])}
           {izbor('redosled', 'Redosled', [['pravljenje', 'Najnovije prvo'], ['izmena', 'Poslednje menjane'], ['naziv', 'Po nazivu']])}
+          {prekidac('„Danas“ na vrhu početnog ekrana: termini, podsetnici i naplata', p.danas, () => promeniPodesavanja({ danas: !p.danas }))}
           {prekidac('Štiklirane stavke idu na kraj liste', p.zavrseneNaKraj, () => promeniPodesavanja({ zavrseneNaKraj: !p.zavrseneNaKraj }))}
         </View>
 
@@ -142,6 +143,7 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
 
         <View style={st.blok}>
           <Dugme tekst="Nalog i pretplata" vrsta="sporedno" onPress={onNalog} />
+          <Dugme tekst="Kako se koristi ZapišiTo" vrsta="sporedno" onPress={onUpoznavanje} />
           <Dugme tekst="Politika privatnosti" vrsta="sporedno" onPress={() => Linking.openURL('https://bookmymusic.rs/zapisito/privatnost.html')} />
           <Verzija />
         </View>

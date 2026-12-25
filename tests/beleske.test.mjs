@@ -108,3 +108,10 @@ test('pretplata i MySQL datum', () => {
   const l = { token_active: 1, token_expires_at: '2026-12-31 23:59:59' };
   assert.equal(pretplataVazi(l, new Date('2026-12-30')), true); assert.equal(pretplataVazi(l, new Date('2027-01-02')), false); assert.equal(pretplataVazi(null), false);
 });
+test('naplata se uskladjuje izmedju uredjaja', () => {
+  const o = { tip_zabelezke: 'posao', stavke: [], meta: {}, je_zavrseno: false };
+  const n = { ...o, meta: { naplaceno: '2026-12-25T10:00:00.000Z' } };
+  assert.ok(!isto(slika(o), slika(n)));
+  assert.equal(spoji(slika(o), slika(n), slika({ ...o, naslov: 'Drugi naslov' })).spojena.meta.naplaceno, n.meta.naplaceno);
+  assert.equal(spoji(slika(n), slika({ ...o, meta: { naplaceno: null } }), slika(n)).spojena.meta.naplaceno, null);
+});

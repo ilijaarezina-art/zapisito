@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { htmlBeleske, htmlPredracuna, izvozTeksta, napraviKopiju, nazivFajla, procitajKopiju, tekstBeleske, zaNaplatu } from '../src/services/dokumenti.ts';
+import { htmlBeleske, htmlPredracuna, izvozTeksta, napraviKopiju, nazivFajla, procitajKopiju, tekstBeleske, zaNaplatu, neplaceni, poslovaCeka } from '../src/services/dokumenti.ts';
 import { bezPraznihRedova, jeZapisnik, kategorija, osnovaOd, poKategorijama, poljeZapisnika, prazna, UGRADJENI, upisiPolje } from '../src/services/sabloni.ts';
 const b = x => ({ uuid_lokalni: 'local_1', sirovi_tekst: '', naslov: '', klijent_ime: '', lokacija: '', iznos: 0, valuta: 'RSD', je_kapara: false, rok_datum: null, opis_zadatka: '', je_zavrseno: false, kreirano_na_uredjaju: '2026-12-23T10:00:00.000Z', is_synced: true, vlasnik_id: 7, server_id: 3, tip_zabelezke: 'beleska', ...x });
 const s = (opis, x = {}) => ({ opis, iznos: 0, valuta: 'RSD', kupljeno: false, ...x });
@@ -54,4 +54,11 @@ test('kategorije na pocetnom ekranu', () => {
   assert.deepEqual([zap, lista, obicna, posao, b({ tip_zabelezke: undefined })].map(kategorija), ['zapisnik', 'lista', 'beleska', 'posao', 'posao']);
   const g = poKategorijama([posao, lista, zap, obicna, posao]);
   assert.deepEqual(g.map(k => [k.naziv, k.beleske.length]), [['Beleške', 1], ['Zapisnici', 1], ['Liste', 1], ['Poslovi', 2]]);
+});
+test('neplaceni poslovi', () => {
+  const p = (iznos, x = {}, meta = {}) => ({ tip_zabelezke: 'posao', valuta: 'RSD', iznos, ...x, meta });
+  const r = neplaceni([p(1000, { obracunaj_pdv: true, ukupno_sa_pdv: 1200 }), p(500), p(0), p(900, {}, { naplaceno: '2026-12-25T10:00:00.000Z' }), p(50, { valuta: 'EUR' }), p(700, { tip_zabelezke: 'beleska' })]);
+  assert.equal(r.poslovi.length, 3); assert.equal(r.zbir, `${(1700).toLocaleString('sr-RS')} RSD + 50 EUR`);
+  assert.deepEqual(neplaceni([]), { poslovi: [], zbir: '' });
+  assert.deepEqual([1, 3, 5, 11, 12, 21, 22].map(n => poslovaCeka(n).split(' ').slice(1, 3).join(' ')), ['posao čeka', 'posla čekaju', 'poslova čeka', 'poslova čeka', 'poslova čeka', 'posao čeka', 'posla čekaju']);
 });

@@ -3,18 +3,20 @@ import { Pressable, Text, View } from 'react-native';
 import type { LokalniPodsetnik } from '../services/storage';
 import { usePodesavanja } from '../services/podesavanja';
 import { zaNaplatu } from '../services/dokumenti';
-import { poljeZapisnika } from '../services/sabloni';
+import { kategorija, poljeZapisnika } from '../services/sabloni';
 import { opisPodsetnika } from '../services/podsetnikLogika';
 import { NAJVISE_STAVKI_NA_KARTICI, tipBeleske } from '../services/pregled';
 import { DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
-import { B, boja, nazivTipa, stilovi } from '../ui/tema';
+import { bojaBeleske, IZGLED } from '../ui/izgled';
+import { B, nazivTipa, stilovi } from '../ui/tema';
 
 function podatakTipa(b: LokalniPodsetnik): string {
   const tip = tipBeleske(b);
   if (tip === 'beleska') return '';
   const delovi = [nazivTipa(tip)];
   if (tip === 'posao' && b.iznos > 0) delovi.push(`${zaNaplatu(b).toLocaleString('sr-RS')} ${b.valuta}`);
+  if (tip === 'posao' && b.meta?.naplaceno) delovi.push('naplaćeno');
   if (tip === 'zakazano' && b.rok_datum) {
     delovi.push(new Date(b.rok_datum).toLocaleString('sr-Latn-RS', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }));
   }
@@ -26,7 +28,8 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
   beleska: LokalniPodsetnik; onOtvori: (b: LokalniPodsetnik) => void; onMeni: (b: LokalniPodsetnik) => void;
 }) {
   const { zavrseneNaKraj } = usePodesavanja(); // kartica je memo, pa sama prati i temu
-  const c = boja(b.meta?.boja);
+  const c = bojaBeleske(b);
+  const vrsta = IZGLED[kategorija(b)];
   const tip = tipBeleske(b);
   const stavke = (b.stavke || []).filter(s => s.opis.trim() && poljeZapisnika(s.opis)?.vrednost.trim() !== '');
   // Prvo ono što je ostalo da se uradi
@@ -34,16 +37,17 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
   const kucice = tip === 'nabavka' || (tip === 'beleska' && b.meta?.kucice);
   const podatak = podatakTipa(b);
   const podsetnik = opisPodsetnika(b);
-  const opis = b.naslov || stavke[0]?.opis || b.opis_zadatka || 'Prazna beleška';
+  const naslov = b.naslov || (tip === 'zakazano' || tip === 'posao' ? b.klijent_ime : '');
+  const opis = naslov || stavke[0]?.opis || b.opis_zadatka || 'Prazna beleška';
 
   return (
     <View style={[st.kartica, { backgroundColor: c.podloga, borderColor: c.linija }]}>
       <Pressable
         onPress={() => onOtvori(b)} onLongPress={() => onMeni(b)}
-        accessibilityRole="button" accessibilityLabel={`Otvori: ${opis}`}
+        accessibilityRole="button" accessibilityLabel={`Otvori: ${opis}, ${vrsta.naziv}`}
         style={({ pressed }) => [st.sadrzaj, pressed && { opacity: 0.6 }]}
       >
-        {!!b.naslov && <Text style={st.naslov} numberOfLines={3}>{b.naslov}</Text>}
+        {!!naslov && <Text style={st.naslov} numberOfLines={3}>{naslov}</Text>}
         {!!podatak && <Text style={st.podatak}>{podatak}</Text>}
         {poredjane.slice(0, NAJVISE_STAVKI_NA_KARTICI).map((s, i) => (
           <View key={s.id || i} style={st.stavka}>
@@ -64,6 +68,7 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
         )}
       </Pressable>
       <View style={st.dno}>
+        <Ikona naziv={vrsta.ikona} velicina={18} boja={B.prigusen} />
         <View style={st.oznake}>
           {b.meta?.oznake?.map(o => <Text key={o} style={st.oznaka} numberOfLines={1}>{o}</Text>)}
         </View>
@@ -75,7 +80,7 @@ function KarticaBeleske({ beleska: b, onOtvori, onMeni }: {
 export default React.memo(KarticaBeleske);
 
 const st = stilovi(() => ({
-  kartica: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
+  kartica: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
   sadrzaj: { paddingTop: 14, paddingHorizontal: 14, gap: 6 },
   naslov: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: B.tekst },
   podatak: { fontSize: 13, lineHeight: 18, color: B.prigusen },
@@ -85,7 +90,7 @@ const st = stilovi(() => ({
   kucica: { width: 16, height: 16, marginTop: 2, borderRadius: 4, borderWidth: 1.5, borderColor: B.prigusen, alignItems: 'center', justifyContent: 'center' },
   kucicaIma: { backgroundColor: B.akcenat, borderColor: B.akcenat },
   podsetnik: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
-  dno: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, minHeight: 44 },
+  dno: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, minHeight: 44 },
   oznake: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 8 },
   oznaka: { fontSize: 12, fontWeight: '600', color: B.prigusen, backgroundColor: B.oznaka, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, maxWidth: '100%' }
 }));

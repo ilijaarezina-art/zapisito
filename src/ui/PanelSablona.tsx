@@ -1,24 +1,20 @@
 import React, { useEffect, useRef } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable, Text, View } from 'react-native';
 import { Osnova, osnovaOd, UGRADJENI } from '../services/sabloni';
+import type { Vrsta } from '../services/podesavanja';
 import type { LokalniPodsetnik } from '../services/storage';
 import { DugmeIkona } from './Dugmad';
-import Ikona, { NazivIkone } from './Ikona';
+import Ikona from './Ikona';
+import { IZGLED } from './izgled';
 import { Panel } from './Panel';
 import { useProbe } from './probe';
 import { B, boja, stilovi } from './tema';
-
-/** Svaka vrsta ima svoju boju i ikonicu, da se prepozna i pre čitanja. Boje su iste kao za beleške, pa prate i tamnu temu. */
-const IZGLED: Record<string, { boja: string; ikona: NazivIkone }> = {
-  Beleška: { boja: 'zuta', ikona: 'olovka' }, Zapisnik: { boja: 'plava', ikona: 'dokument' }, Lista: { boja: 'zelena', ikona: 'lista' },
-  Nabavka: { boja: 'roze', ikona: 'kolica' }, Posao: { boja: 'siva', ikona: 'torba' }, Termin: { boja: 'ljubicasta', ikona: 'kalendar' }
-};
 
 let bezPokreta = false;
 AccessibilityInfo.isReduceMotionEnabled().then(x => { bezPokreta = x; }).catch(() => {});
 
 /** Kartica se blago podigne na svoje mesto, jedna za drugom. Vidljiva je od početka, i kad se pokret ne izvrši. */
-function Kartica({ redni, naziv, opis, izgled, onPress }: { redni: number; naziv: string; opis: string; izgled: { boja: string; ikona: NazivIkone }; onPress: () => void }) {
+function Kartica({ redni, naziv, opis, vrsta, onPress }: { redni: number; naziv: string; opis: string; vrsta: Vrsta; onPress: () => void }) {
   const pomak = useRef(new Animated.Value(bezPokreta ? 0 : 1)).current;
   const stisak = useRef(new Animated.Value(1)).current;
   const drajver = Platform.OS !== 'web';
@@ -29,7 +25,7 @@ function Kartica({ redni, naziv, opis, izgled, onPress }: { redni: number; naziv
     return () => a.stop();
   }, []);
   const naStisak = (toValue: number) => { if (!bezPokreta) Animated.spring(stisak, { toValue, speed: 40, bounciness: 4, useNativeDriver: drajver }).start(); };
-  const c = boja(izgled.boja);
+  const c = boja(IZGLED[vrsta].boja);
   return (
     <Animated.View style={[st.mesto, { transform: [{ translateY: pomak.interpolate({ inputRange: [0, 1], outputRange: [0, 24] }) }, { scale: stisak }] }]}>
       <Pressable
@@ -39,7 +35,7 @@ function Kartica({ redni, naziv, opis, izgled, onPress }: { redni: number; naziv
       >
         <View style={st.zaglavlje}>
           <Text style={[st.naziv, { flex: 1, minWidth: 0 }]}>{naziv}</Text>
-          <Ikona naziv={izgled.ikona} velicina={24} />
+          <Ikona naziv={IZGLED[vrsta].ikona} velicina={24} />
         </View>
         <Text style={st.opis}>{opis}</Text>
       </Pressable>
@@ -57,14 +53,14 @@ export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZa
 }) {
   const opis = useProbe().opis('sabloni');
   const izaberi = (f: () => void) => () => { onZatvori(); f(); };
-  const vrste = [
-    { naziv: 'Beleška', opis: 'Slobodan tekst', napravi: onPrazna },
-    ...UGRADJENI.map(s => ({ naziv: s.naziv, opis: s.opis, napravi: () => onIzaberi(s.napravi(new Date())) }))
+  const vrste: { vrsta: Vrsta; naziv: string; opis: string; napravi: () => void }[] = [
+    { vrsta: 'beleska', naziv: 'Beleška', opis: 'Slobodan tekst', napravi: onPrazna },
+    ...UGRADJENI.map(s => ({ vrsta: s.vrsta, naziv: s.naziv, opis: s.opis, napravi: () => onIzaberi(s.napravi(new Date())) }))
   ];
   return (
     <Panel naslov="Šta pravite?" onZatvori={onZatvori}>
       <View style={st.mreza}>
-        {vrste.map((v, i) => <Kartica key={v.naziv} redni={i} naziv={v.naziv} opis={v.opis} izgled={IZGLED[v.naziv]} onPress={izaberi(v.napravi)} />)}
+        {vrste.map((v, i) => <Kartica key={v.naziv} redni={i} naziv={v.naziv} opis={v.opis} vrsta={v.vrsta} onPress={izaberi(v.napravi)} />)}
       </View>
       {moji.length > 0 && <Text style={st.odeljak}>Moji šabloni</Text>}
       {moji.length > 0 && !!opis && <Text style={[st.opis, { marginBottom: 8 }]}>{opis}</Text>}

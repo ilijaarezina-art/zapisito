@@ -35,6 +35,8 @@ export interface MetaBeleske {
   podsetnik?: Podsetnik | null;
   /** Korisnikov šablon: ne prikazuje se među beleškama. */
   sablon?: boolean;
+  /** Kada je posao označen kao naplaćen. */
+  naplaceno?: string | null;
 }
 
 export interface LokalniPodsetnik {

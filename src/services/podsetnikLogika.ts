@@ -55,6 +55,22 @@ export function sledeci(b: LokalniPodsetnik, posle: Date): Date | null {
   return pojava(prvo, p, n);
 }
 
+export interface Danasnje { b: LokalniPodsetnik; kada: Date; vrsta: 'termin' | 'podsetnik'; prosao: boolean }
+/** Današnji termini i podsetnici. Prvo ono što tek dolazi, a ono što je prošlo na kraju. */
+export function danasnje(beleske: LokalniPodsetnik[], sada: Date): Danasnje[] {
+  const pocetak = new Date(sada.getFullYear(), sada.getMonth(), sada.getDate());
+  const kraj = new Date(sada.getFullYear(), sada.getMonth(), sada.getDate() + 1);
+  const r: Danasnje[] = [];
+  for (const b of beleske) {
+    const termin = b.tip_zabelezke === 'zakazano' && b.rok_datum ? new Date(b.rok_datum) : null;
+    // Termin sa podsetnikom je jedan red, sa vremenom termina
+    const danas = !!termin && termin >= pocetak && termin < kraj;
+    const kada = danas ? termin : sledeci(b, new Date(pocetak.getTime() - 1));
+    if (kada && kada < kraj) r.push({ b, kada, vrsta: danas ? 'termin' : 'podsetnik', prosao: kada < sada });
+  }
+  return r.sort((x, y) => Number(x.prosao) - Number(y.prosao) || x.kada.getTime() - y.kada.getTime());
+}
+
 export type Okidac =
   | { vrsta: 'datum'; vremena: Date[] }
   | { vrsta: 'dan' | 'nedelja' | 'mesec'; vreme: Date };
