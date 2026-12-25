@@ -207,7 +207,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
   };
   const otvoriPodsetnik = async () => { if (metaRef.current.podsetnik || (await smeProbu('podsetnici', uuidRef.current || undefined))) setPanel('podsetnik'); };
   const probe = useProbe();
-  const potrosiGovor = async (t: string) => { if (t.trim()) potrosi(kljucGovora, await osiguraj()).then(probe.osvezi); };
+  const potrosiGovor = async (t: string) => { if (t.trim()) potrosi(kljucGovora, await osiguraj()); };
   /** „Podseti me sutra u 10“ odmah postavlja podsetnik, a već postavljen se ne dira. */
   const podsetiAkoTreba = async (tekst: string) => {
     const p = prepoznajPodsetnik(tekst, new Date(), podesavanja());

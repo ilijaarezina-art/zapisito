@@ -186,12 +186,69 @@ function podesavanjaAplikacije($pdo): array {
     return ["probe" => $probe, "probnih_snimanja" => $probe['posao'] < 0 ? NAJVISE_PROBA : $probe['posao']];
 }
 
+/** Brojač proba po korisniku. Jedan red je jedna iskorišćena proba, pa isto slanje dvaput ne broji dvaput. */
+function osigurajTabeluProba($pdo) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS iskoriscene_probe (
+        korisnik_id INT UNSIGNED NOT NULL,
+        stavka VARCHAR(20) NOT NULL,
+        oznaka VARCHAR(64) NOT NULL,
+        vreme DATETIME NOT NULL,
+        PRIMARY KEY (korisnik_id, stavka, oznaka)
+    )");
+}
+
+/** Oznake iskorišćenih proba, za svaku stavku posebno. */
+function probeKorisnika($pdo, int $korisnikId): array {
+    $probe = array_fill_keys(array_keys(POCETNA_PRAVILA), []);
+    unset($probe['server']);
+    $st = $pdo->prepare("SELECT stavka, oznaka FROM iskoriscene_probe WHERE korisnik_id = ? ORDER BY vreme");
+    $st->execute([$korisnikId]);
+    foreach ($st->fetchAll() as $r) if (isset($probe[$r['stavka']])) $probe[$r['stavka']][] = $r['oznaka'];
+    return $probe;
+}
+
 switch ($action) {
     // ----------------------------------------------------
     // PODEŠAVANJA ZA SVE: čita ih i aplikacija bez naloga
     // ----------------------------------------------------
     case 'podesavanja':
         echo json_encode(["status" => "success", "podesavanja" => podesavanjaAplikacije($pdo)]);
+        break;
+
+    // ----------------------------------------------------
+    // PROBE: uređaj šalje nove, a dobija sve koje je taj nalog potrošio na bilo kom uređaju
+    // ----------------------------------------------------
+    case 'probe':
+        $userId = (int)zahtevajPrijavu($pdo)['id'];
+        osigurajTabeluProba($pdo);
+        $nove = $input['nove'] ?? [];
+        if (!is_array($nove)) odgovoriGreskom(400, 'Neispravni podaci o probama.');
+        $probe = probeKorisnika($pdo, $userId);
+        $upis = $pdo->prepare("INSERT INTO iskoriscene_probe (korisnik_id, stavka, oznaka, vreme) VALUES (?, ?, ?, ?)");
+        foreach ($nove as $stavka => $oznake) {
+            if (!isset($probe[$stavka]) || !is_array($oznake)) continue;
+            foreach ($oznake as $oznaka) {
+                // Više od najvećeg mogućeg broja proba nema potrebe pamtiti
+                if (count($probe[$stavka]) >= NAJVISE_PROBA) break;
+                if (!is_string($oznaka) || !preg_match('/^[\w.-]{1,64}$/D', $oznaka) || in_array($oznaka, $probe[$stavka], true)) continue;
+                try {
+                    $upis->execute([$userId, $stavka, $oznaka, date('Y-m-d H:i:s')]);
+                    $probe[$stavka][] = $oznaka;
+                } catch (\PDOException $e) {
+                    if ((string)$e->getCode() !== '23000') throw $e; // 23000: istu je upravo upisao drugi zahtev
+                }
+            }
+        }
+        echo json_encode(["status" => "success", "probe" => probeKorisnika($pdo, $userId)]);
+        break;
+
+    case 'admin_vrati_probe':
+        zahtevajAdmina($pdo);
+        $targetId = (int)($input['korisnik_id'] ?? 0);
+        if (!$targetId) odgovoriGreskom(400, 'Nedostaje ID korisnika.');
+        osigurajTabeluProba($pdo);
+        $pdo->prepare("DELETE FROM iskoriscene_probe WHERE korisnik_id = ?")->execute([$targetId]);
+        echo json_encode(["status" => "success", "message" => "Korisnik ponovo ima sve probe."]);
         break;
 
     case 'admin_podesavanja':
@@ -719,7 +776,15 @@ switch ($action) {
                                     k.is_active, k.created_at, r.naziv as rola,
                                     (SELECT COUNT(*) FROM podsetnici WHERE korisnik_id = k.id) as ukupno_podsetnika
                              FROM korisnici k JOIN role r ON k.role_id = r.id ORDER BY k.id DESC");
-        echo json_encode(["status" => "success", "korisnici" => $stmt->fetchAll()]);
+        $korisnici = $stmt->fetchAll();
+        osigurajTabeluProba($pdo);
+        $potroseno = [];
+        foreach ($pdo->query("SELECT korisnik_id, stavka, COUNT(*) AS broj FROM iskoriscene_probe GROUP BY korisnik_id, stavka")->fetchAll() as $r) {
+            $potroseno[(int)$r['korisnik_id']][$r['stavka']] = (int)$r['broj'];
+        }
+        foreach ($korisnici as &$k) $k['probe'] = (object)($potroseno[(int)$k['id']] ?? []);
+        unset($k);
+        echo json_encode(["status" => "success", "korisnici" => $korisnici]);
         break;
 
     // ----------------------------------------------------
@@ -848,6 +913,8 @@ switch ($action) {
         osigurajKolonePodsetnici($pdo);
         $pdo->prepare("DELETE FROM obrisane WHERE korisnik_id = ?")->execute([$userId]);
         $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ?")->execute([$userId]);
+        osigurajTabeluProba($pdo);
+        $pdo->prepare("DELETE FROM iskoriscene_probe WHERE korisnik_id = ?")->execute([$userId]);
         $del = $pdo->prepare("DELETE FROM korisnici WHERE id = ?");
         $del->execute([$userId]);
 

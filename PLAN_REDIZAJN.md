@@ -107,3 +107,11 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Kucanje, vraćanje iz kopije i podsetnici koji su već postavljeni nikad se ne zaključavaju.
 - Čuvanje na serveru nema probe, a pravilo sprovodi i sam server u `sync`. Ostala pravila se proveravaju na uređaju.
 - Admin šalje samo izmenjene stavke, da ne pregazi izmenu sa drugog uređaja.
+
+## 1.0.31: probe se broje po nalogu, na serveru
+
+- Tabela `iskoriscene_probe` (korisnik, stavka, oznaka, vreme) pravi se sama. Jedan red je jedna iskorišćena proba, pa ponovljeno slanje ne broji dvaput.
+- `api.php?action=probe`: uređaj šalje nove, dobija sve što je nalog potrošio na bilo kom uređaju. Server je merodavan.
+- Uređaj čuva kopiju po nalogu (`zapisito_probe_v3`) i radi bez interneta; neposlato ide čim ima veze, i preživi odjavu. Dok server prvi put ne javi stanje, probe ne mogu da se troše.
+- Bez naloga nema proba: nudi se besplatan nalog, a posle prijave se vraća u istu belešku. Ono što je „Besplatno“ i dalje radi bez naloga.
+- Administracija pokazuje potrošene probe svakog korisnika i može da ih vrati (`admin_vrati_probe`). Brisanje naloga briše i probe.

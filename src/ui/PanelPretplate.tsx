@@ -5,14 +5,14 @@ import { Panel } from './Panel';
 import { B, stilovi } from './tema';
 
 /** Objašnjenje kad se dodirne mogućnost koja je deo pretplate. */
-export default function PanelPretplate({ naslov, tekst, onVise, onZatvori }: {
-  naslov: string; tekst: string; onVise: () => void; onZatvori: () => void;
+export default function PanelPretplate({ naslov, tekst, dugme = 'Šta sve uključuje pretplata', onVise, onZatvori }: {
+  naslov: string; tekst: string; dugme?: string; onVise: () => void; onZatvori: () => void;
 }) {
   return (
     <Panel naslov={naslov} onZatvori={onZatvori}>
       <View style={{ gap: 12, paddingVertical: 4 }}>
         <Text style={st.tekst}>{tekst}</Text>
-        <Dugme tekst="Šta sve uključuje pretplata" onPress={() => { onZatvori(); onVise(); }} />
+        <Dugme tekst={dugme} onPress={() => { onZatvori(); onVise(); }} />
         <Dugme tekst="Ne sada" vrsta="sporedno" onPress={onZatvori} />
       </View>
     </Panel>

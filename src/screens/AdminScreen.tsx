@@ -12,12 +12,12 @@ import {
   Modal,
   Platform
 } from 'react-native';
-import { citajDatum, pisiDatum, posleIsteka, pretplataVazi, stanjePretplate } from '../services/pretplata';
-import { podesavanja } from '../services/podesavanja';
+import { BESPLATNO, citajDatum, nazivProbe, pisiDatum, PROBE, Proba, posleIsteka, pretplataVazi, stanjePretplate } from '../services/pretplata';
+import { usePodesavanja } from '../services/podesavanja';
 import { KorisnikCache, StorageService } from '../services/storage';
-import { DEFAULT_API_URL } from '../services/sync';
+import { DEFAULT_API_URL, SyncService } from '../services/sync';
 import PregledPretplate from '../ui/PregledPretplate';
-import { B, stilovi } from '../ui/tema';
+import { B, stilovi, potvrdi } from '../ui/tema';
 
 interface KorisnikAdminData {
   id: number;
@@ -30,6 +30,8 @@ interface KorisnikAdminData {
   is_active: number;
   rola: string;
   ukupno_podsetnika: number;
+  /** Broj potrošenih proba po stavkama. */
+  probe?: Partial<Record<Proba, number>>;
 }
 
 const MESECI = [
@@ -50,6 +52,7 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
   const [prikazaniMesec, setPrikazaniMesec] = useState(new Date().getMonth());
   const [izabraniDatum, setIzabraniDatum] = useState<Date>(new Date());
   const [saljeZahtev, setSaljeZahtev] = useState(false);
+  const pravila = usePodesavanja().probe;
   const [objasnjenje, setObjasnjenje] = useState(false);
   const [korisnik, setKorisnik] = useState<KorisnikCache | null>(null);
 
@@ -216,6 +219,13 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
     }
   };
 
+  const vratiProbe = async (k: KorisnikAdminData) => {
+    if (!(await potvrdi('Vratiti sve probe?', `${k.korisnicko_ime} će ponovo imati pun broj proba za svaku stavku.`, 'Vrati probe'))) return;
+    const r = await SyncService.pozovi('admin_vrati_probe', korisnik?.token || '', { korisnik_id: k.id });
+    if (r.ok) ucitajKorisnike();
+    else Alert.alert('Probe nisu vraćene', r.poruka);
+  };
+
   const krajIzabranog = new Date(izabraniDatum.getFullYear(), izabraniDatum.getMonth(), izabraniDatum.getDate(), 23, 59, 59);
   const prekida = krajIzabranog < new Date();
 
@@ -260,6 +270,7 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
           renderItem={({ item }) => {
             const stanje = stanjePretplate(item);
             const jeBlokiran = Number(item.is_active) === 0;
+            const potrosene = PROBE.filter(k => pravila[k] > 0 && item.probe?.[k]);
 
             return (
               <View style={[styles.userCard, jeBlokiran && styles.userCardBlokiran]}>
@@ -295,9 +306,24 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
                   </Text>
                 </View>
 
+                {stanje.vrsta !== 'aktivna' && potrosene.length > 0 && (
+                  <View style={{ marginTop: 10, gap: 4 }}>
+                    <Text style={styles.infoTekst}>Potrošene probe</Text>
+                    {potrosene.map(k => (
+                      <View key={k} style={{ flexDirection: 'row', gap: 12 }}>
+                        <Text style={[styles.infoTekst, { flex: 1, minWidth: 0, color: B.tekst }]}>{nazivProbe(k)}</Text>
+                        <Text style={[styles.infoTekst, { color: B.tekst, fontWeight: '700' }]}>{Math.min(item.probe![k]!, pravila[k])} od {pravila[k]}</Text>
+                      </View>
+                    ))}
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Vrati probe: ${item.korisnicko_ime}`} style={[styles.btnObjasnjenje, { marginTop: 6 }]} onPress={() => vratiProbe(item)}>
+                      <Text style={styles.btnObjasnjenjeTekst}>Vrati sve probe</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
                 <View style={styles.datumRow}>
                   <Text style={styles.datumLabel}>
-                    {stanje.opis} {stanje.vrsta === 'aktivna' ? 'Snima sve vrste, čuva nove beleške na serveru i pravi predračune u PDF-u.' : 'Nove beleške ostaju samo na uređaju korisnika.'}
+                    {stanje.opis} {stanje.vrsta === 'aktivna' ? 'Sve mogućnosti su otključane.' : pravila.server === BESPLATNO ? 'Beleške se čuvaju i na serveru.' : 'Nove beleške ostaju samo na uređaju korisnika.'}
                   </Text>
                 </View>
 
@@ -422,7 +448,7 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
             </View>
 
             <Text style={styles.objasnjenje}>
-              {prekida ? posleIsteka(podesavanja().probe) : 'Korisnik dobija sve mogućnosti bez ograničenja. Promenu vidi pri sledećem povezivanju sa serverom.'}
+              {prekida ? posleIsteka(pravila) : 'Korisnik dobija sve mogućnosti bez ograničenja. Promenu vidi pri sledećem povezivanju sa serverom.'}
             </Text>
 
             {/* Dugme za potvrdu */}

@@ -97,7 +97,7 @@ export default function ObrazacScreen({ uuid, korisnik, onNazad }: { uuid: strin
     await kreni('obrazac', {
       onPromena: s => setCuje(tip === 'posao' ? s.tekucaStavka : s.tekst.split('\n').filter(Boolean).join(', ')),
       onStavka: t => {
-        potrosi(proba, uuid).then(probe.osvezi); // jedan unos troši najviše jednu
+        potrosi(proba, uuid); // jedan unos troši najviše jednu
         izgovoreno.push(t);
         primac.current?.(t, izgovoreno.join(', '));
       },

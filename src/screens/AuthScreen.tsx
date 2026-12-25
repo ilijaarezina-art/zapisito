@@ -146,7 +146,7 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
         <View style={styles.headerBox}>
           <Text style={styles.logo}>ZapišiTo</Text>
           <Text style={styles.podnaslov}>
-            Nalog je besplatan. Čuvanje na serveru i na više uređaja je deo pretplate.
+            Nalog je besplatan. Uz njega dobijate i besplatne probe, koje ostaju iste i kad promenite telefon.
           </Text>
           <Text style={styles.badgeOffline}>Beleške rade i bez naloga</Text>
         </View>

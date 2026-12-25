@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { imaProbe, ispravnoPravilo, MOGUCNOSTI, opisProbe, ostaloProba, pocetneProbe, ponudaPretplate, posleIsteka, pretplataVazi, PROBE, procitajPravila, puta, smeUzProbu, stanjePretplate, zakljucano } from '../src/services/pretplata.ts';
+import { dodajProbu, imaNeposlatih, imaProbe, ispravnoPravilo, MOGUCNOSTI, opisProbe, ostaloProba, pocetneProbe, ponudaPretplate, posleIsteka, potrebanNalog, praznoStanjeProba, pretplataVazi, primeniProbe, PROBE, procitajPravila, puta, smeUzProbu, stanjePretplate, uzNalog, zakljucano } from '../src/services/pretplata.ts';
 const s = new Date(2026, 11, 23, 14);
 const l = (token_expires_at, token_active = 1) => ({ token_expires_at, token_active });
 test('stanje pretplate', () => {
@@ -68,4 +68,18 @@ test('ponuda ne nudi ono sto je vec besplatno', () => {
   assert.equal(ponudaPretplate(l('2026-12-01 23:59:59'), broj, 0, s, Object.fromEntries(PROBE.map(k => [k, -1]))), null);
   assert.doesNotMatch(ponudaPretplate(l('2026-12-01 23:59:59'), broj, 0, s, p({ server: -1 })).tekst, /serveru/);
   assert.notEqual(posleIsteka(p({})), posleIsteka(p({ server: -1 })));
+});
+test('probe po nalogu: server je merodavan, a neposlato se ne gubi', () => {
+  let s = praznoStanjeProba(); assert.equal(s.uskladjeno, false);
+  s = dodajProbu(dodajProbu(dodajProbu(s, 'pdf', 'a'), 'pdf', 'a'), 'posao', 'p1');
+  assert.deepEqual([s.stavke.pdf, s.neposlato.pdf, imaNeposlatih(s)], [['a'], ['a'], true]);
+  const poslato = s.neposlato; s = dodajProbu(s, 'pdf', 'b'); // potroseno dok odgovor putuje
+  s = primeniProbe(s, { pdf: ['staro', 'a'], posao: ['p1'], hak: ['x'] }, poslato);
+  assert.deepEqual([s.stavke.pdf, s.neposlato, s.uskladjeno, s.stavke.hak], [['staro', 'a', 'b'], { pdf: ['b'] }, true, undefined]);
+  s = primeniProbe(s, { pdf: ['staro', 'a', 'b'] }, s.neposlato); assert.equal(imaNeposlatih(s), false);
+  s = primeniProbe(s, { pdf: [] }, {}); assert.deepEqual(s.stavke.pdf, []); // super admin je vratio probe
+  const nov = primeniProbe(praznoStanjeProba(), { slanje: Array.from({ length: 10 }, (_, i) => 's' + i) }, {});
+  assert.equal(smeUzProbu(nov.stavke.slanje, 10), false); // nova instalacija
+  assert.deepEqual([1, 3, 10].map(uzNalog), ['1 proba uz besplatan nalog', '3 probe uz besplatan nalog', '10 proba uz besplatan nalog']);
+  assert.match(potrebanNalog('posao', 10).tekst, /10 proba.*kucate/); assert.doesNotMatch(potrebanNalog('pdf', 10).tekst, /kucate/);
 });

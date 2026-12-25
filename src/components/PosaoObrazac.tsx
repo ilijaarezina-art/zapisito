@@ -127,7 +127,6 @@ export default function PosaoObrazac({ beleska, korisnik, onIzmena, primac }: Ob
       await VoiceService.zaustavi(); // poslednje izgovorene reči ulaze u dokument
       const posao = { ...beleska, ...zaCuvanje(oRef.current) };
       await uzProbu('predracun', () => podeliPdf(htmlPredracuna(posao, korisnik?.ime || korisnik?.korisnicko_ime || ''), nazivFajla(posao, 'pdf')), beleska.uuid_lokalni);
-      probe.osvezi();
     } catch (e: any) {
       Alert.alert('PDF nije napravljen', e?.message || 'Pokušajte ponovo.');
     } finally {

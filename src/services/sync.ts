@@ -1,5 +1,5 @@
 import { podesavanja, promeniPodesavanja } from './podesavanja';
-import { procitajPravila } from './pretplata';
+import { imaNeposlatih, procitajPravila } from './pretplata';
 import { StorageService } from './storage';
 
 export const DEFAULT_API_URL = 'https://bookmymusic.rs/zapisito/api.php';
@@ -13,15 +13,20 @@ export interface RezultatSinhronizacije {
   kopija?: number;
 }
 
-function posalji(akcija: string, token: string, telo: object) {
+function posalji(akcija: string, token: string, telo: object, signal?: AbortSignal) {
   return fetch(`${DEFAULT_API_URL}?action=${akcija}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(telo)
+    body: JSON.stringify(telo),
+    signal
   });
 }
 
 let osvezeno = 0;
+let probeOsvezene = 0;
+let probeUToku: Promise<IshodProba> | null = null;
+/** `prijava`: token više ne važi. `mreza`: server nije odgovorio. */
+export type IshodProba = 'ok' | 'prijava' | 'mreza';
 let uToku: Promise<RezultatSinhronizacije> | null = null;
 
 export const SyncService = {
@@ -34,6 +39,12 @@ export const SyncService = {
       const probe = procitajPravila((await r.json())?.podesavanja?.probe, podesavanja().probe);
       if (r.ok && JSON.stringify(probe) !== JSON.stringify(podesavanja().probe)) promeniPodesavanja({ probe });
     } catch (e) { osvezeno = 0; }
+  },
+
+  /** Šalje potrošene probe i preuzima stanje naloga. Bez `odmah` ide samo kad ima šta da pošalje ili kad je prošlo 5 minuta. */
+  uskladiProbe(odmah = true): Promise<IshodProba> {
+    if (!probeUToku) probeUToku = uskladiProbe(odmah).finally(() => { probeUToku = null; });
+    return probeUToku;
   },
 
   /** Ako sinhronizacija već traje, vraća nju umesto da pokrene drugu. */
@@ -57,6 +68,29 @@ export const SyncService = {
   }
 };
 
+async function uskladiProbe(odmah: boolean, krug = 1): Promise<IshodProba> {
+  const [korisnik, stanje] = await Promise.all([StorageService.getKorisnik(), StorageService.getProbe()]);
+  if (!korisnik?.token || !stanje) return 'prijava';
+  if (!odmah && stanje.uskladjeno && !imaNeposlatih(stanje) && Date.now() - probeOsvezene < 5 * 60000) return 'ok';
+  const prekid = new AbortController();
+  const t = setTimeout(() => prekid.abort(), 8000);
+  try {
+    const r = await posalji('probe', korisnik.token, { nove: stanje.neposlato }, prekid.signal);
+    if (r.status === 401) return 'prijava';
+    const d = await r.json();
+    if (!r.ok || !d?.probe) return 'mreza';
+    await StorageService.primeniProbe(korisnik.id, d.probe, stanje.neposlato);
+    probeOsvezene = Date.now();
+  } catch (e) {
+    return 'mreza';
+  } finally {
+    clearTimeout(t);
+  }
+  // Dok je odgovor putovao možda je potrošena još neka
+  const sada = await StorageService.getProbe();
+  return sada && imaNeposlatih(sada) && krug < 3 ? uskladiProbe(true, krug + 1) : 'ok';
+}
+
 async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhronizacije> {
   try {
     const korisnik = await StorageService.getKorisnik();
@@ -64,6 +98,7 @@ async function sinhronizuj(krug = 1, ranijihKopija = 0): Promise<RezultatSinhron
       return { uspeh: false, poruka: 'Beleške su sačuvane na ovom uređaju. Za rezervnu kopiju se prijavite.' };
     }
 
+    SyncService.uskladiProbe(false);
     const cuvao = await StorageService.cuvaNaServeru();
     const potvrdjena = [];
     for (const b of await StorageService.getBrisanja(korisnik.id)) {

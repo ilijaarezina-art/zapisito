@@ -4,7 +4,7 @@ import { BeleskeBaza } from './beleskeBaza';
 import { novaStavka, stavkeIzTeksta } from './pregled';
 import { Brisanje, OdgovorSync, primeniOdgovor, vidljiveBeleske, zaSlanje } from './beleskeLogika';
 import { podesavanja } from './podesavanja';
-import { BESPLATNO, pretplataVazi, PROBE, Proba } from './pretplata';
+import { BESPLATNO, dodajProbu, praznoStanjeProba, pretplataVazi, primeniProbe, Proba, StanjeProba } from './pretplata';
 import { isto, saOznakama, slika, Slika, spoji } from './spajanje';
 import { parsirajTekst } from './parser';
 import type { Podsetnik } from './podsetnikLogika';
@@ -100,7 +100,7 @@ const STORAGE_KEYS = {
   POSLEDNJI_KORISNIK: 'zapisito_poslednji_korisnik_v1',
   BRISANJA: 'zapisito_brisanja_v1',
   NACRT: 'zapisito_nacrt_v1',
-  PROBE: 'zapisito_probe_v2'
+  PROBE: 'zapisito_probe_v3'
 };
 
 async function citajJson<T>(kljuc: string, podrazumevano: T): Promise<T> {
@@ -156,6 +156,21 @@ export function stavkeNabavke(tekst: string): StavkaSpecifikacije[] {
     const p = parsirajTekst(r, 'nabavka').stavke;
     return p?.length ? p.map(s => ({ ...s, id: undefined, kupljeno: false })) : stavkeIzTeksta(r);
   });
+}
+
+const slusaociProba = new Set<() => void>();
+/** Javlja kad se promeni broj potrošenih proba, ovde ili na serveru. */
+export function naPromenuProba(f: () => void) {
+  slusaociProba.add(f);
+  return () => { slusaociProba.delete(f); };
+}
+async function izmeniProbe(korisnikId: number, f: (s: StanjeProba) => StanjeProba | null) {
+  await redom(async () => {
+    const { [korisnikId]: moje, ...ostali } = await citajJson<Record<string, StanjeProba>>(STORAGE_KEYS.PROBE, {});
+    const novo = f(moje || praznoStanjeProba());
+    await AsyncStorage.setItem(STORAGE_KEYS.PROBE, JSON.stringify(novo ? { ...ostali, [korisnikId]: novo } : ostali));
+  });
+  slusaociProba.forEach(x => x());
 }
 
 export const StorageService = {
@@ -351,17 +366,17 @@ export const StorageService = {
     return podesavanja().probe.server === BESPLATNO || this.imaPretplatu();
   },
 
-  /** Potrošene probe, svaka mogućnost za sebe. Gde proba važi za jednu belešku, to su oznake beležaka. */
-  async getProbe(): Promise<Record<Proba, string[]>> {
-    const p = await citajJson<Partial<Record<Proba, string[]>>>(STORAGE_KEYS.PROBE, {});
-    return Object.fromEntries(PROBE.map(k => [k, p[k] || []])) as Record<Proba, string[]>;
+  /** Probe prijavljenog korisnika, ili null bez naloga. Posle odjave stanje ostaje, da neposlato ne propadne. */
+  async getProbe(): Promise<StanjeProba | null> {
+    const id = (await this.getKorisnik())?.id;
+    return id == null ? null : (await citajJson<Record<string, StanjeProba>>(STORAGE_KEYS.PROBE, {}))[id] || praznoStanjeProba();
   },
   async iskoristiProbu(k: Proba, oznaka: string): Promise<void> {
-    return redom(async () => {
-      const p = await this.getProbe();
-      if (!p[k].includes(oznaka)) await AsyncStorage.setItem(STORAGE_KEYS.PROBE, JSON.stringify({ ...p, [k]: [...p[k], oznaka] }));
-    });
+    const id = (await this.getKorisnik())?.id;
+    if (id != null) await izmeniProbe(id, s => dodajProbu(s, k, oznaka));
   },
+  primeniProbe: (korisnikId: number, server: unknown, poslato: StanjeProba['neposlato']) => izmeniProbe(korisnikId, s => primeniProbe(s, server, poslato)),
+  obrisiProbe: (korisnikId: number) => izmeniProbe(korisnikId, () => null),
 
   // Licenca i Korisnik
   async getLicenca(): Promise<LicencaCache | null> {

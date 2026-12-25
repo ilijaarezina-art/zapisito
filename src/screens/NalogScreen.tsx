@@ -89,6 +89,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
     const r = await SyncService.pozovi('delete_account', korisnik.token, {});
     if (!r.ok) return Alert.alert('Nalog nije obrisan', r.poruka);
     await StorageService.odvojOdNaloga(korisnik.id);
+    await StorageService.obrisiProbe(korisnik.id);
     onOdjava();
   };
 
@@ -115,7 +116,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
             <Text style={st.podnaslov}>{!korisnik ? 'Koristite besplatnu verziju' : stanje.naziv}</Text>
             <Text style={st.tekst}>
               {!korisnik
-                ? 'Beleške se čuvaju na ovom uređaju, bez ograničenja i bez naloga.' + (naServeru ? ' Sa besplatnim nalogom se čuvaju i na serveru.' : ' Nalog vam treba samo za pretplatu.')
+                ? 'Beleške se čuvaju na ovom uređaju, bez ograničenja i bez naloga.' + (naServeru ? ' Sa besplatnim nalogom se čuvaju i na serveru.' : ' Besplatan nalog vam treba za probe i za pretplatu.')
                 : naServeru
                   ? `${stanje.opis} Beleške se čuvaju na ovom uređaju i na serveru.`
                   : `${stanje.opis} Nove beleške se čuvaju samo na ovom uređaju, bez ograničenja broja.`}

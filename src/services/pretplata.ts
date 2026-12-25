@@ -86,6 +86,25 @@ export const posleIsteka = (p: Pravila) => 'Kad pretplata istekne, ništa se ne 
 export const ostaloProba = (iskoriscene: string[], pravilo: number) => (pravilo < 0 ? Infinity : Math.max(0, pravilo - new Set(iskoriscene).size));
 /** Beleška koja je već potrošila probu ostaje otključana. */
 export const smeUzProbu = (iskoriscene: string[], pravilo: number, uuid?: string) => ostaloProba(iskoriscene, pravilo) > 0 || (!!uuid && pravilo > 0 && iskoriscene.includes(uuid));
+/** Koliko je koja stavka potrošena, i šta od toga server još nije potvrdio. Vodi se po nalogu. */
+export interface StanjeProba { stavke: Record<Proba, string[]>; neposlato: Partial<Record<Proba, string[]>>; /** Server je bar jednom javio stanje ovog naloga. */ uskladjeno: boolean }
+export const praznoStanjeProba = (): StanjeProba => ({ stavke: Object.fromEntries(PROBE.map(k => [k, []])) as any, neposlato: {}, uskladjeno: false });
+export function dodajProbu(s: StanjeProba, k: Proba, oznaka: string): StanjeProba {
+  if (s.stavke[k].includes(oznaka)) return s;
+  return { ...s, stavke: { ...s.stavke, [k]: [...s.stavke[k], oznaka] }, neposlato: { ...s.neposlato, [k]: [...(s.neposlato[k] || []), oznaka] } };
+}
+/** Server je merodavan: važi njegovo stanje i ono što je na uređaju potrošeno dok je odgovor putovao. */
+export function primeniProbe(s: StanjeProba, server: any, poslato: StanjeProba['neposlato']): StanjeProba {
+  const novo = { ...praznoStanjeProba(), uskladjeno: true };
+  for (const k of PROBE) {
+    const ceka = (s.neposlato[k] || []).filter(o => !poslato[k]?.includes(o));
+    if (ceka.length) novo.neposlato[k] = ceka;
+    novo.stavke[k] = [...new Set([...(Array.isArray(server?.[k]) ? server[k] : []), ...ceka])];
+  }
+  return novo;
+}
+export const imaNeposlatih = (s: StanjeProba) => Object.values(s.neposlato).some(l => l!.length > 0);
+
 export const puta = (n: number) => `${n} ${oblik(n, 'put', 'puta', 'puta')}`;
 
 const GOVOROM = ' možete besplatno da popunite govorom';
@@ -113,6 +132,17 @@ export function opisProbe(k: Proba, ostalo: number): string {
   if (!ostalo) return zaGovor(k) ? 'Popunjavanje govorom je uz pretplatu, a kucanje je besplatno' : 'Uz pretplatu';
   return `Još ${ostalo} ${oblik(ostalo, ...TEKST[k].broj)}${zaGovor(k) ? GOVOROM : ''}`;
 }
+const koliko = (n: number) => `${n} ${oblik(n, 'proba', 'probe', 'proba')}`;
+/** Probe se vode po nalogu, pa bez njega ne mogu da se koriste. */
+export const uzNalog = (n: number) => `${koliko(n)} uz besplatan nalog`;
+export const potrebanNalog = (k: Proba, pravilo: number) => ({
+  naslov: 'Napravite besplatan nalog',
+  tekst: `Uz nalog ovde imate ${koliko(pravilo)} bez plaćanja. Stanje se čuva na serveru, pa ostaje isto i kad promenite telefon.${zaGovor(k) ? ` ${TEKST[k].ostaje}` : ''}`
+});
+export const nazivProbe = (k: Proba) => {
+  const m = MOGUCNOSTI.flatMap(g => g.stavke).find(x => x.kljuc === k)!;
+  return zaGovor(k) ? `${m.naziv} govorom` : m.naziv;
+};
 export const zakljucano = (k: Proba, pravilo: number) => ({
   naslov: TEKST[k].naslov, tekst: `${pravilo > 0 ? `Iskoristili ste besplatne probe (${pravilo}). ` : ''}${TEKST[k].ostaje}`
 });

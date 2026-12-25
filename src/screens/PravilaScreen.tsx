@@ -71,7 +71,7 @@ export default function PravilaScreen({ korisnik, onNazad }: { korisnik: Korisni
         <View style={{ gap: 4 }}>
           <Text style={st.tekst}>Izaberite šta dobija korisnik koji nema pretplatu. Uz pretplatu je sve otključano.</Text>
           <Text style={st.tekst}><Text style={st.jako}>Besplatno:</Text> koristi bez ograničenja.</Text>
-          <Text style={st.tekst}><Text style={st.jako}>Probe:</Text> koristi onoliko puta koliko upišete, a onda mu treba pretplata.</Text>
+          <Text style={st.tekst}><Text style={st.jako}>Probe:</Text> koristi onoliko puta koliko upišete, a onda mu treba pretplata. Broje se po nalogu, na serveru, pa ih ponovna instalacija ne vraća.</Text>
           <Text style={st.tekst}><Text style={st.jako}>Pretplata:</Text> može tek kad plati.</Text>
         </View>
         {MOGUCNOSTI.map(g => (

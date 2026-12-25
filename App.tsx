@@ -28,7 +28,7 @@ type Ekran =
   | { ime: 'obrazac'; uuid: string }
   | { ime: 'nalog' }
   | { ime: 'podesavanja' }
-  | { ime: 'prijava' }
+  | { ime: 'prijava'; /** Beleška u koju se vraća posle prijave. */ povratak?: Ekran }
   | { ime: 'admin' }
   | { ime: 'pravila'; iz: 'admin' | 'podesavanja' };
 
@@ -56,6 +56,7 @@ export default function App() {
     const a = AppState.addEventListener('change', s => {
       if (s !== 'active') return;
       SyncService.osveziPodesavanja();
+      SyncService.uskladiProbe(false);
       proveriAzuriranje();
     });
     return () => a.remove();
@@ -111,6 +112,9 @@ export default function App() {
 
   // Dodir na podsetnik otvara belešku, a ono što se upravo diktira se prvo sačuva
   const brava = useZakljucano();
+  const prijavaPaNazad = () => idiNa({ ime: 'prijava', povratak: ekran.ime === 'obrazac' || (ekran.ime === 'beleska' && ekran.uuid) ? ekran : undefined });
+  const izPrijave = (e?: Ekran) => (e ? idiNa(e) : naPocetnu());
+  useEffect(() => { if (korisnik) SyncService.uskladiProbe(); }, [korisnik?.id]);
   const [cekaUuid, setCekaUuid] = useState<string | null>(null);
   const [stigli, setStigli] = useState<LokalniPodsetnik[]>([]);
   useEffect(() => {
@@ -157,12 +161,12 @@ export default function App() {
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}
           {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'podesavanja' })} />}
-          {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); naPocetnu(); }} onNazad={naPocetnu} />}
+          {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); izPrijave(ekran.povratak); }} onNazad={() => izPrijave(ekran.povratak)} />}
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'admin' })} />}
           {ekran.ime === 'pravila' && korisnik && <PravilaScreen korisnik={korisnik} onNazad={() => idiNa({ ime: ekran.iz })} />}
         </View>
       )}
-      {brava.panel && <PanelPretplate {...brava.panel} onVise={naNalog} onZatvori={brava.zatvori} />}
+      {brava.panel && <PanelPretplate {...brava.panel} {...(brava.nalog && { dugme: 'Prijava ili registracija' })} onVise={brava.nalog ? prijavaPaNazad : naNalog} onZatvori={brava.zatvori} />}
       {stigli.length > 0 && (
         <View style={st.podsetnik} accessibilityLiveRegion="assertive">
           <View style={{ flex: 1, minWidth: 0 }}>
