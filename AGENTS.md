@@ -5,7 +5,7 @@ Svaka nova dorada, funkcionalnost ili ispravka u aplikaciji mora biti verifikova
 1. **Verifikacija i kompajliranje Web bundle-a:**
    `cmd /c npx.cmd expo export --platform web`
 2. **Sinhronizacija web distribucije u koren repozitorijuma:**
-   Ukloniti stare web bundle fajlove iz `_expo/static/js/web/*.js` i iskopirati sveže fajlove iz `dist/*` u koren repozitorijuma (`_expo/`, `index.html`, `favicon.ico`).
+   Ukloniti stare web bundle fajlove iz `_expo/static/js/web/*.js` i iskopirati sveže fajlove iz `dist/*` u koren repozitorijuma (`_expo/`, `index.html`, `favicon.ico`, `metadata.json`, `manifest.webmanifest`, `ikone/`).
 3. **Commit i Push na GitHub (`origin main`):**
    `git add -A`
    `git commit -m "..."`

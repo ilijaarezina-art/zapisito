@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Nije dostupna drugim aplikacijama ni sajtovima: niko spolja ne može da uključi snimanje -->
+    <activity
+      android:name="com.zapisito.brzo.SnimiActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.NoDisplay" />
+    <receiver
+      android:name="com.zapisito.brzo.SnimiVidzet"
+      android:exported="false"
+      android:label="@string/brzo_snimi_belesku">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/brzo_vidzet" />
+    </receiver>
+  </application>
+</manifest>

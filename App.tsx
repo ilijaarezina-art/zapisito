@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Keyboard, Platform, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Obavestenja } from './src/services/obavestenja';
+import { posaljiGreske, postaviEkran } from './src/services/greske';
+import { naBrzoSnimanje } from './src/services/brzoSnimanje';
+import type { BrzaVrsta } from './src/services/precice';
+import { UGRADJENI } from './src/services/sabloni';
 import { proveriAzuriranje } from './src/services/azuriranje';
 import { ucitajPodesavanja, usePodesavanja } from './src/services/podesavanja';
 import { sadrzajObavestenja } from './src/services/obavestenjaTekst';
@@ -12,6 +16,7 @@ import { VoiceService } from './src/services/voiceService';
 import PanelPretplate from './src/ui/PanelPretplate';
 import { useZakljucano } from './src/ui/probe';
 import AdminScreen from './src/screens/AdminScreen';
+import GreskeScreen from './src/screens/GreskeScreen';
 import AuthScreen from './src/screens/AuthScreen';
 import BeleskaScreen from './src/screens/BeleskaScreen';
 import NalogScreen from './src/screens/NalogScreen';
@@ -19,28 +24,35 @@ import ObrazacScreen from './src/screens/ObrazacScreen';
 import PodesavanjaScreen from './src/screens/PodesavanjaScreen';
 import PravilaScreen from './src/screens/PravilaScreen';
 import PocetnaScreen from './src/screens/PocetnaScreen';
+import Zastita from './src/ui/Zastita';
 import { Dugme, DugmeIkona } from './src/ui/Dugmad';
 import { B, jeTamna, stilovi } from './src/ui/tema';
 
 type Ekran =
   | { ime: 'pocetna' }
-  | { ime: 'beleska'; uuid: string | null }
+  | { ime: 'beleska'; uuid: string | null; /** Otvorena iz vidžeta ili prečice: mikrofon se uključuje sam. */ snimaj?: boolean }
   | { ime: 'obrazac'; uuid: string }
   | { ime: 'nalog' }
   | { ime: 'podesavanja' }
   | { ime: 'prijava'; /** Beleška u koju se vraća posle prijave. */ povratak?: Ekran }
   | { ime: 'admin' }
+  | { ime: 'greske' }
   | { ime: 'pravila'; iz: 'admin' | 'podesavanja' };
 
 const POCETNA: Ekran = { ime: 'pocetna' };
 
 export default function App() {
+  return <Zastita><Aplikacija /></Zastita>;
+}
+
+function Aplikacija() {
   usePodesavanja(); // promena teme iscrtava sve ekrane, bez ponovnog otvaranja
   const [korisnik, setKorisnik] = useState<KorisnikCache | null>(null);
   const [spremno, setSpremno] = useState(false);
   const [ekran, setEkran] = useState<Ekran>(POCETNA);
   const [redni, setRedni] = useState(0);
   const uIstoriji = useRef(false);
+  postaviEkran(spremno ? ekran.ime : 'pokretanje');
 
   useEffect(() => {
     Promise.all([StorageService.getKorisnik(), StorageService.getNacrt(), ucitajPodesavanja()]).then(([k, nacrt]) => {
@@ -51,12 +63,14 @@ export default function App() {
       }
       setSpremno(true);
       SyncService.osveziPodesavanja();
+      posaljiGreske();
       proveriAzuriranje();
     });
     const a = AppState.addEventListener('change', s => {
       if (s !== 'active') return;
       SyncService.osveziPodesavanja();
       SyncService.uskladiProbe(false);
+      posaljiGreske();
       proveriAzuriranje();
     });
     return () => a.remove();
@@ -108,6 +122,7 @@ export default function App() {
     [idiNa]
   );
   const naNalog = useCallback(() => idiNa({ ime: 'nalog' }), [idiNa]);
+  const naAdmin = useCallback(() => idiNa({ ime: 'admin' }), [idiNa]);
   const naPrijavu = useCallback(() => idiNa({ ime: 'prijava' }), [idiNa]);
 
   // Dodir na podsetnik otvara belešku, a ono što se upravo diktira se prvo sačuva
@@ -128,6 +143,19 @@ export default function App() {
     setStigli(l => l.filter(x => x.uuid_lokalni !== cekaUuid));
     VoiceService.zaustavi().then(() => StorageService.getPodsetnik(cekaUuid)).then(b => { if (b && !b.meta?.obrisana) naBelesku(b.uuid_lokalni, tipBeleske(b)); });
   }, [cekaUuid, spremno, naBelesku]);
+
+  // Vidžet i prečice: nova beleška, a ono što se upravo diktira se prvo sačuva
+  const [brzo, setBrzo] = useState<{ vrsta: BrzaVrsta } | null>(null);
+  useEffect(() => naBrzoSnimanje(vrsta => setBrzo({ vrsta })), []);
+  useEffect(() => {
+    if (!brzo || !spremno) return;
+    setBrzo(null);
+    (async () => {
+      await VoiceService.zaustavi();
+      const osnova = UGRADJENI.find(s => s.naziv === { beleska: '', lista: 'Lista', nabavka: 'Nabavka' }[brzo.vrsta]);
+      idiNa({ ime: 'beleska', uuid: osnova ? (await StorageService.napraviOd(osnova.napravi(new Date()))).uuid_lokalni : null, snimaj: true });
+    })();
+  }, [brzo, spremno, idiNa]);
 
   if (!spremno) return <View style={st.koren} />;
   const naVrhu = ekran.ime === 'pocetna';
@@ -155,14 +183,15 @@ export default function App() {
       </View>
       {!naVrhu && (
         <View key={redni} style={[StyleSheet.absoluteFill, st.koren]}>
-          {ekran.ime === 'beleska' && <BeleskaScreen uuid={ekran.uuid} onNazad={naPocetnu} />}
+          {ekran.ime === 'beleska' && <BeleskaScreen uuid={ekran.uuid} snimaj={ekran.snimaj} onNazad={naPocetnu} />}
           {ekran.ime === 'obrazac' && <ObrazacScreen uuid={ekran.uuid} korisnik={korisnik} onNazad={naPocetnu} />}
           {ekran.ime === 'nalog' && (
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}
           {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'podesavanja' })} />}
           {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); if (k.privremena_lozinka) naNalog(); else izPrijave(ekran.povratak); }} onNazad={() => izPrijave(ekran.povratak)} />}
-          {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'admin' })} />}
+          {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} onGreske={() => idiNa({ ime: 'greske' })} onPravila={() => idiNa({ ime: 'pravila', iz: 'admin' })} />}
+          {ekran.ime === 'greske' && korisnik && <GreskeScreen korisnik={korisnik} onNazad={naAdmin} />}
           {ekran.ime === 'pravila' && korisnik && <PravilaScreen korisnik={korisnik} onNazad={() => idiNa({ ime: ekran.iz })} />}
         </View>
       )}

@@ -44,7 +44,7 @@ const MESECI = [
 ];
 const DANI_NEDELJE = ['Po', 'Ut', 'Sr', 'Če', 'Pe', 'Su', 'Ne'];
 
-export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => void; onPravila: () => void }) {
+export default function AdminScreen({ onNazad, onPravila, onGreske }: { onNazad: () => void; onPravila: () => void; onGreske: () => void }) {
   const [korisnici, setKorisnici] = useState<KorisnikAdminData[]>([]);
   const [ucitava, setUcitava] = useState(true);
   const [osvezava, setOsvezava] = useState(false);
@@ -279,6 +279,9 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
             <View style={{ marginBottom: 18, gap: 10 }}>
               <TouchableOpacity accessibilityRole="button" style={styles.btnObjasnjenje} onPress={onPravila}>
                 <Text style={styles.btnObjasnjenjeTekst}>Podesi šta je besplatno, a šta se naplaćuje</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" style={styles.btnObjasnjenje} onPress={onGreske}>
+                <Text style={styles.btnObjasnjenjeTekst}>Greške u aplikaciji</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: objasnjenje }} style={styles.btnObjasnjenje} onPress={() => setObjasnjenje(x => !x)}>
                 <Text style={styles.btnObjasnjenjeTekst}>{objasnjenje ? 'Sakrij objašnjenje' : 'Šta korisnik dobija uz pretplatu'}</Text>

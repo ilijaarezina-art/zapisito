@@ -264,7 +264,88 @@ function probeKorisnika($pdo, int $korisnikId): array {
     return $probe;
 }
 
+/** Greške koje aplikacije same prijavljuju. Ista greška je jedan red sa brojem ponavljanja. */
+const NAJVISE_GRESAKA = 300;
+const NAJVISE_PRIJAVA_GRESAKA = 20;
+function osigurajTabeluGresaka($pdo) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS greske (
+        otisak CHAR(64) NOT NULL PRIMARY KEY,
+        verzija VARCHAR(20) NOT NULL,
+        platforma VARCHAR(10) NOT NULL,
+        uredjaj VARCHAR(80) NOT NULL,
+        ekran VARCHAR(20) NOT NULL,
+        poruka VARCHAR(300) NOT NULL,
+        stek TEXT NOT NULL,
+        puta INT UNSIGNED NOT NULL,
+        prva DATETIME NOT NULL,
+        poslednja DATETIME NOT NULL
+    )");
+}
+
+/** Tekst koji je poslala aplikacija: samo ispravna slova i najviše $duzina znakova. */
+function cistTekst($t, int $duzina): string {
+    if (!is_string($t)) return '';
+    return mb_substr(preg_replace('/[^\x{20}-\x{FFFD}\n]/u', '', mb_scrub($t, 'UTF-8')) ?? '', 0, $duzina, 'UTF-8');
+}
+
 switch ($action) {
+    // ----------------------------------------------------
+    // PRIJAVA GREŠKE: radi i bez naloga, pa je broj prijava sa jedne adrese ograničen
+    // ----------------------------------------------------
+    case 'greska':
+        $greske = $input['greske'] ?? null;
+        if (!is_array($greske) || !$greske) odgovoriGreskom(400, 'Nema podataka o grešci.');
+        osigurajTabelePrijave($pdo);
+        $kljuc = hash('sha256', 'greske|' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $sada = date('Y-m-d H:i:s');
+        $pdo->prepare("DELETE FROM neuspesne_prijave WHERE vreme < ?")->execute([date('Y-m-d H:i:s', time() - PERIOD_PRIJAVA_MINUTA * 60)]);
+        $br = $pdo->prepare("SELECT COUNT(*) FROM neuspesne_prijave WHERE kljuc = ?");
+        $br->execute([$kljuc]);
+        if ((int)$br->fetchColumn() >= NAJVISE_PRIJAVA_GRESAKA) odgovoriGreskom(429, 'Previše prijava. Pokušajte kasnije.');
+        $pdo->prepare("INSERT INTO neuspesne_prijave (kljuc, vreme) VALUES (?, ?)")->execute([$kljuc, $sada]);
+
+        osigurajTabeluGresaka($pdo);
+        $ima = $pdo->prepare("UPDATE greske SET puta = puta + ?, uredjaj = ?, poslednja = ? WHERE otisak = ?");
+        $postoji = $pdo->prepare("SELECT 1 FROM greske WHERE otisak = ?");
+        $nova = $pdo->prepare("INSERT INTO greske (otisak, verzija, platforma, uredjaj, ekran, poruka, stek, puta, prva, poslednja) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        foreach (array_slice($greske, 0, 20) as $g) {
+            if (!is_array($g) || ($poruka = trim(cistTekst($g['poruka'] ?? '', 300))) === '') continue;
+            [$verzija, $platforma, $uredjaj, $ekran, $stek] = [cistTekst($g['verzija'] ?? '', 20), cistTekst($g['platforma'] ?? '', 10), cistTekst($g['uredjaj'] ?? '', 80), cistTekst($g['ekran'] ?? '', 20), cistTekst($g['stek'] ?? '', 2000)];
+            $puta = is_int($g['puta'] ?? null) ? max(1, min(100, $g['puta'])) : 1;
+            $otisak = hash('sha256', implode('|', [$verzija, $platforma, $ekran, $poruka, strtok($stek, "\n")]));
+            $postoji->execute([$otisak]);
+            if (!$postoji->fetch()) {
+                try {
+                    $nova->execute([$otisak, $verzija, $platforma, $uredjaj, $ekran, $poruka, $stek, $puta, $sada, $sada]);
+                    continue;
+                } catch (\PDOException $e) {
+                    if ((string)$e->getCode() !== '23000') throw $e; // istu je upravo upisao drugi zahtev
+                }
+            }
+            $ima->execute([$puta, $uredjaj, $sada, $otisak]);
+        }
+        // Tabela ne raste bez kraja: ispadaju one koje se najduže nisu ponovile
+        $visak = (int)$pdo->query("SELECT COUNT(*) FROM greske")->fetchColumn() - NAJVISE_GRESAKA;
+        if ($visak > 0) {
+            $brisi = $pdo->prepare("DELETE FROM greske WHERE otisak = ?");
+            foreach ($pdo->query("SELECT otisak FROM greske ORDER BY poslednja, prva LIMIT $visak")->fetchAll(PDO::FETCH_COLUMN) as $o) $brisi->execute([$o]);
+        }
+        echo json_encode(["status" => "success"]);
+        break;
+
+    case 'admin_greske':
+        zahtevajAdmina($pdo);
+        osigurajTabeluGresaka($pdo);
+        echo json_encode(["status" => "success", "greske" => $pdo->query("SELECT * FROM greske ORDER BY poslednja DESC, puta DESC LIMIT 100")->fetchAll()]);
+        break;
+
+    case 'admin_ukloni_gresku':
+        zahtevajAdmina($pdo);
+        osigurajTabeluGresaka($pdo);
+        $pdo->prepare("DELETE FROM greske WHERE otisak = ?")->execute([is_string($input['otisak'] ?? null) ? $input['otisak'] : '']);
+        echo json_encode(["status" => "success"]);
+        break;
+
     // ----------------------------------------------------
     // PODEŠAVANJA ZA SVE: čita ih i aplikacija bez naloga
     // ----------------------------------------------------

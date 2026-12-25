@@ -127,3 +127,10 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Administracija, dugme „Privremena lozinka“ (`admin_nova_lozinka`): server pravi lozinku od 8 znakova, vraća je samo jednom, odjavljuje korisnika svuda i postavlja `lozinka_privremena`. Ne važi za glavni i za sopstveni nalog.
 - Posle prijave privremenom lozinkom otvara se „Nalog i pretplata“ sa poljem za novu. Podsetnik stoji dok je korisnik ne promeni, ali ga ne sprečava da koristi aplikaciju.
 - Na prijavi piše kome se obraća ko je zaboravio lozinku. Administrator vidi mejl naloga, da proveri ko se javio.
+
+## 1.0.34: prijava grešaka, prečice i vidžet
+
+- `Zastita` (`ui/Zastita.tsx`) umesto praznog ekrana nudi „Pokušaj ponovo“. `services/greske.ts` hvata i greške van iscrtavanja, pamti ih na uređaju i šalje na `greska`. `greskeLogika.ts` uklanja navodnike, mejlove i brojeve, da tekst beleške ne ode na server.
+- Server: tabela `greske`, jedan red po grešci sa brojem ponavljanja, najviše 300. Sa jedne adrese najviše 20 prijava za 15 minuta. Administracija, „Greške u aplikaciji“: `admin_greske`, `admin_ukloni_gresku`.
+- Android: `modules/brzo-snimanje` (vidžet, `SnimiActivity`) i `plugins/precice.js` (prečice na ikonici). Adresa nosi vreme dodira i važi 60 sekundi. `SnimiActivity` nije dostupna spolja, a šema `zapisito://` namerno nije prijavljena, da sajt ne može da uključi mikrofon.
+- Web: `public/manifest.webmanifest` sa istim prečicama (`?snimi=beleska`). U koren se posle izvoza kopiraju i `manifest.webmanifest` i `ikone/`.

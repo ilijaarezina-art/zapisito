@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="brzo_snimi_belesku">Snimi belešku</string>
+  <string name="brzo_snimi_listu">Snimi listu</string>
+  <string name="brzo_snimi_nabavku">Snimi nabavku</string>
+  <string name="brzo_opis_vidzeta">Jedan dodir otvara novu belešku i odmah sluša.</string>
+</resources>

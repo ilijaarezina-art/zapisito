@@ -1,6 +1,9 @@
 import { registerRootComponent } from 'expo';
 import { Alert, Platform, LogBox } from 'react-native';
 import App from './App';
+import { pratiGreske } from './src/services/greske';
+
+pratiGreske();
 
 // Utišavanje internih react-native-web deprecation upozorenja na Web pregledaču
 if (Platform.OS === 'web') {

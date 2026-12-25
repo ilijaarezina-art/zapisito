@@ -1,0 +1,62 @@
+{
+  "id": "/zapisito/",
+  "name": "ZapišiTo",
+  "short_name": "ZapišiTo",
+  "description": "Beležnica u koju se piše glasom ili kucanjem.",
+  "lang": "sr-Latn",
+  "start_url": "/zapisito/",
+  "scope": "/zapisito/",
+  "display": "standalone",
+  "background_color": "#F4F6F5",
+  "theme_color": "#047857",
+  "icons": [
+    {
+      "src": "/zapisito/ikone/ikona-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/zapisito/ikone/ikona-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Snimi belešku",
+      "short_name": "Snimi belešku",
+      "url": "/zapisito/?snimi=beleska",
+      "icons": [
+        {
+          "src": "/zapisito/ikone/ikona-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Snimi listu",
+      "short_name": "Snimi listu",
+      "url": "/zapisito/?snimi=lista",
+      "icons": [
+        {
+          "src": "/zapisito/ikone/ikona-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Snimi nabavku",
+      "short_name": "Snimi nabavku",
+      "url": "/zapisito/?snimi=nabavka",
+      "icons": [
+        {
+          "src": "/zapisito/ikone/ikona-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

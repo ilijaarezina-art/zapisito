@@ -2,7 +2,7 @@
   "expo": {
     "name": "ZapišiTo",
     "slug": "zapisito",
-    "version": "1.0.33",
+    "version": "1.0.34",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.zapisito.app",
-      "versionCode": 28,
+      "versionCode": 29,
       "permissions": [
         "RECORD_AUDIO",
         "INTERNET",
@@ -31,7 +31,8 @@
     },
     "web": {
       "bundler": "metro",
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "lang": "sr-Latn"
     },
     "plugins": [
       [
@@ -53,6 +54,7 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-system-ui",
+      "./plugins/precice",
       [
         "expo-build-properties",
         {

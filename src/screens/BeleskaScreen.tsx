@@ -23,6 +23,8 @@ import { B, boja, pauzaRecima, SIRINA_TEKSTA, stilovi } from '../ui/tema';
 interface Props {
   /** null = nova, prazna beleška. */
   uuid: string | null;
+  /** Mikrofon se uključuje čim se beleška otvori. */
+  snimaj?: boolean;
   onNazad: () => void;
 }
 
@@ -36,7 +38,7 @@ type Stavka = StavkaSpecifikacije & { id: string };
 const uredi = (t: string) => t.split('\n').map(r => r.trim()).filter(Boolean).map(r => r.charAt(0).toUpperCase() + r.slice(1));
 const saId = (s: StavkaSpecifikacije): Stavka => ({ ...s, id: s.id || novaStavka().id! });
 
-export default function BeleskaScreen({ uuid, onNazad }: Props) {
+export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
   const ivice = useSafeAreaInsets();
   const [ucitano, setUcitano] = useState(false);
   const [naslov, setNaslov] = useState('');
@@ -271,6 +273,7 @@ export default function BeleskaScreen({ uuid, onNazad }: Props) {
     : nabavka ? 'Dodirnite „Govori“ i recite šta kupujete, na primer: dva hleba, mleko 1 litar. Možete i da kucate. U prodavnici dodirnite kućicu kad nešto uzmete.'
     : kucice ? 'Dodirnite „Govori“ i recite prvu stavku, napravite pauzu, pa sledeću. Možete i da kucate. Kad nešto završite, dodirnite kućicu ispred.'
     : 'Dodirnite „Govori“ i pričajte, ili kucajte. Recite i: podseti me sutra u 10.';
+  useEffect(() => { if (ucitano && snimaj) govoriStavke(); }, [ucitano]);
   const c = boja(meta.boja);
   const podsetnik = opisPodsetnika({ meta } as LokalniPodsetnik);
 

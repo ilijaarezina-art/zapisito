@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/brzo_precica_beleska"
+    android:shortcutId="snimi_beleska"
+    android:shortcutLongLabel="@string/brzo_snimi_belesku"
+    android:shortcutShortLabel="@string/brzo_snimi_belesku">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:data="zapisito://beleska"
+      android:targetClass="com.zapisito.brzo.SnimiActivity"
+      android:targetPackage="com.zapisito.app" />
+  </shortcut>
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/brzo_precica_lista"
+    android:shortcutId="snimi_lista"
+    android:shortcutLongLabel="@string/brzo_snimi_listu"
+    android:shortcutShortLabel="@string/brzo_snimi_listu">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:data="zapisito://lista"
+      android:targetClass="com.zapisito.brzo.SnimiActivity"
+      android:targetPackage="com.zapisito.app" />
+  </shortcut>
+  <shortcut
+    android:enabled="true"
+    android:icon="@drawable/brzo_precica_nabavka"
+    android:shortcutId="snimi_nabavka"
+    android:shortcutLongLabel="@string/brzo_snimi_nabavku"
+    android:shortcutShortLabel="@string/brzo_snimi_nabavku">
+    <intent
+      android:action="android.intent.action.VIEW"
+      android:data="zapisito://nabavka"
+      android:targetClass="com.zapisito.brzo.SnimiActivity"
+      android:targetPackage="com.zapisito.app" />
+  </shortcut>
+</shortcuts>

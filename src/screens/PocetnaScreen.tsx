@@ -68,8 +68,10 @@ export default function PocetnaScreen(p: Props) {
   useEffect(() => {
     (async () => {
       const sve = await StorageService.getSviPodsetnici();
-      // Uz staru korpu odlaze i beleške otvorene iz šablona u koje ništa nije upisano
-      const zaBrisanje = new Set([...zaTrajnoBrisanje(sve), ...sve.filter(prazna).map(b => b.uuid_lokalni)]);
+      // Uz staru korpu odlaze i beleške otvorene iz šablona u koje ništa nije upisano.
+      // Tek napravljena ostaje: možda je upravo otvorena iz vidžeta ili čeka povratak sa prijave.
+      const stara = (b: LokalniPodsetnik) => !(Date.now() - Date.parse(b.kreirano_na_uredjaju) < 10 * 60000);
+      const zaBrisanje = new Set([...zaTrajnoBrisanje(sve), ...sve.filter(b => prazna(b) && stara(b)).map(b => b.uuid_lokalni)]);
       for (const u of zaBrisanje) await StorageService.obrisiPodsetnik(u);
       ucitaj();
     })();

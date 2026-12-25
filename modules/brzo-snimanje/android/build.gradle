@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.zapisito.brzo'
+version = '1.0.0'
+
+android {
+  namespace "com.zapisito.brzo"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Podesavanja, promeniPodesavanja, usePodesavanja } from '../services/podesavanja';
 import { KorisnikCache, StorageService } from '../services/storage';
+import { dodajNaPocetniEkran, useMozeDodati } from '../services/brzoSnimanje';
+import { obrisiNeposlate } from '../services/greske';
 import BiracVremena from '../ui/BiracVremena';
 import { Cip, Dugme, DugmeIkona } from '../ui/Dugmad';
 import Ikona from '../ui/Ikona';
@@ -51,6 +53,18 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
     </View>
   );
 
+  const prekidac = (naziv: string, ukljucen: boolean, onPress: () => void) => (
+    <Pressable accessibilityRole="switch" accessibilityState={{ checked: ukljucen }} style={st.prekidac} onPress={onPress}>
+      <Text style={[st.oznaka, { flex: 1 }]}>{naziv}</Text>
+      <View style={[st.staza, ukljucen && { backgroundColor: B.akcenat, borderColor: B.akcenat }]}>
+        <View style={[st.dugmence, ukljucen && { backgroundColor: B.naAkcentu, transform: [{ translateX: 20 }] }]} />
+      </View>
+    </Pressable>
+  );
+  const naWebu = Platform.OS === 'web';
+  const mozeDodati = useMozeDodati();
+  const [rucno, setRucno] = useState(false);
+
   const vreme = (kljuc: 'jutro' | 'vece', naziv: string) => (
     <BiracVremena
       naziv={naziv} vrsta="time" vrednost={uDatum(p[kljuc])} style={{ flex: 1, minWidth: 0 }}
@@ -78,20 +92,29 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
           {izbor('raspored', 'Prikaz', [['kartice', 'Kartice'], ['lista', 'Lista']])}
           {izbor('grupisanje', 'Početni ekran', [['kategorije', 'Po kategorijama'], ['zajedno', 'Sve zajedno']])}
           {izbor('redosled', 'Redosled', [['pravljenje', 'Najnovije prvo'], ['izmena', 'Poslednje menjane'], ['naziv', 'Po nazivu']])}
-          <Pressable
-            accessibilityRole="switch" accessibilityState={{ checked: p.zavrseneNaKraj }} style={st.prekidac}
-            onPress={() => promeniPodesavanja({ zavrseneNaKraj: !p.zavrseneNaKraj })}
-          >
-            <Text style={[st.oznaka, { flex: 1 }]}>Štiklirane stavke idu na kraj liste</Text>
-            <View style={[st.staza, p.zavrseneNaKraj && { backgroundColor: B.akcenat, borderColor: B.akcenat }]}>
-              <View style={[st.dugmence, p.zavrseneNaKraj && { backgroundColor: B.naAkcentu, transform: [{ translateX: 20 }] }]} />
-            </View>
-          </Pressable>
+          {prekidac('Štiklirane stavke idu na kraj liste', p.zavrseneNaKraj, () => promeniPodesavanja({ zavrseneNaKraj: !p.zavrseneNaKraj }))}
         </View>
 
         <View style={st.blok}>
           <Text style={st.podnaslov} accessibilityRole="header">Unos glasom</Text>
           {izbor('pauza', 'Nova stavka počinje posle pauze od', [[2, '2 sekunde'], [3, '3 sekunde'], [5, '5 sekundi']])}
+        </View>
+
+        <View style={st.blok}>
+          <Text style={st.podnaslov} accessibilityRole="header">Brzo snimanje</Text>
+          <Text style={st.tekst}>
+            {naWebu
+              ? 'Dodajte ZapišiTo na početni ekran, da se otvara kao aplikacija. Kad zadržite prst na ikonici, na Androidu možete odmah da snimite belešku, listu ili nabavku.'
+              : 'Dugme na početnom ekranu telefona otvara novu belešku i odmah sluša. Isto dobijate kad zadržite prst na ikonici aplikacije.'}
+          </Text>
+          {mozeDodati && !rucno && <Dugme tekst={naWebu ? 'Dodaj na početni ekran' : 'Dodaj dugme „Snimi belešku“'} vrsta="sporedno" onPress={async () => { if (!(await dodajNaPocetniEkran())) setRucno(true); }} />}
+          {(!mozeDodati || rucno) && (
+            <Text style={st.tekst} accessibilityLiveRegion="polite">
+              {naWebu
+                ? 'Otvorite meni pregledača i izaberite „Dodaj na početni ekran“ ili „Instaliraj“. Na iPhone-u je to pod dugmetom za deljenje.'
+                : 'Zadržite prst na praznom delu početnog ekrana telefona, izaberite „Vidžeti“, pa ZapišiTo.'}
+            </Text>
+          )}
         </View>
 
         <View style={st.blok}>
@@ -110,6 +133,12 @@ export default function PodesavanjaScreen({ korisnik, onNazad, onNalog, onPravil
             <Dugme tekst="Šta je besplatno, a šta se naplaćuje" vrsta="sporedno" onPress={onPravila} />
           </View>
         )}
+
+        <View style={st.blok}>
+          <Text style={st.podnaslov} accessibilityRole="header">Greške u aplikaciji</Text>
+          {prekidac('Šalji izveštaj kad aplikacija naiđe na grešku', p.izvestaji, () => { promeniPodesavanja({ izvestaji: !p.izvestaji }); if (p.izvestaji) obrisiNeposlate(); })}
+          <Text style={st.tekst}>Izveštaj nema vaš nalog ni tekst beležaka. Pomaže nam da grešku brže ispravimo.</Text>
+        </View>
 
         <View style={st.blok}>
           <Dugme tekst="Nalog i pretplata" vrsta="sporedno" onPress={onNalog} />

@@ -29,12 +29,14 @@ export interface Podesavanja {
   ponudaSklonjena: number;
   /** Šta je besplatno, a šta se naplaćuje. Određuje super admin, stiže sa servera. */
   probe: Pravila;
+  /** Da li se izveštaji o greškama šalju. */
+  izvestaji: boolean;
 }
 
 const POCETNA: Podesavanja = {
   tema: 'sistem', svetla: 'osnovna', tamna: 'osnovna', velicina: 1, raspored: 'kartice', grupisanje: 'kategorije', skupljene: '', redosled: 'pravljenje',
   zavrseneNaKraj: true, pauza: 3, jutro: 540, vece: 1200, ponudaSklonjena: 0,
-  probe: pocetneProbe()
+  probe: pocetneProbe(), izvestaji: true
 };
 const DOZVOLJENO: Partial<Record<keyof Podesavanja, unknown[]>> = {
   tema: ['sistem', 'svetla', 'tamna'], velicina: [1, 1.15, 1.3], raspored: ['kartice', 'lista'], grupisanje: ['kategorije', 'zajedno'],
