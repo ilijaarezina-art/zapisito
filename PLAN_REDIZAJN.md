@@ -144,4 +144,4 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 
 ## 1.0.36: izbor pod „Novo“
 
-- Svaka vrsta je kartica u svojoj boji, po dve u redu (`PanelSablona`). Boje su iz palete beležaka, bez ikona. Pokret se ne prikazuje kad je u telefonu isključen.
+- Svaka vrsta je kartica u svojoj boji, po dve u redu (`PanelSablona`). Boje su iz palete beležaka. Od 1.0.37 kartica ima i ikonicu, na izričit zahtev; šabloni ostaju bez nje. Pokret se ne prikazuje kad je u telefonu isključen.
