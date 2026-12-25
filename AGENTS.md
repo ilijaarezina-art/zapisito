@@ -19,3 +19,7 @@ Svaka nova dorada, funkcionalnost ili ispravka u aplikaciji mora biti verifikova
 ## 3. Dual-Platform Parity & 100% Besplatna Rešenja
 - Sve funkcionalnosti moraju raditi i na Web pretraživačima i u Native Android aplikaciji.
 - Nema plaćenih API servisa – koristi se isključivo nativno prepoznavanje govora (Web Speech API / `expo-speech-recognition`), lokalno procesiranje i sopstveni backend.
+
+## 4. Stranice prijavljene u Google Play Console
+- `privatnost.html` i `brisanje-naloga.html` u korenu ne smeju da se premeste, preimenuju ni obrišu. Google proverava njihove adrese, a 404 znači odbijanje aplikacije.
+- Kad se promeni koji se podaci čuvaju ili brišu, menjaju se obe strane.
