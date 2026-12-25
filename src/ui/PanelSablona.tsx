@@ -1,11 +1,44 @@
-import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { AccessibilityInfo, Animated, Platform, Pressable, Text, View } from 'react-native';
 import { Osnova, osnovaOd, UGRADJENI } from '../services/sabloni';
 import type { LokalniPodsetnik } from '../services/storage';
 import { DugmeIkona } from './Dugmad';
 import { Panel } from './Panel';
 import { useProbe } from './probe';
-import { B, stilovi } from './tema';
+import { B, boja, stilovi } from './tema';
+
+/** Svaka vrsta ima svoju boju, da se prepozna i pre čitanja. Boje su iste kao za beleške, pa prate i tamnu temu. */
+const BOJA_VRSTE: Record<string, string> = { Beleška: 'zuta', Zapisnik: 'plava', Lista: 'zelena', Nabavka: 'roze', Posao: 'siva', Termin: 'ljubicasta' };
+
+let bezPokreta = false;
+AccessibilityInfo.isReduceMotionEnabled().then(x => { bezPokreta = x; }).catch(() => {});
+
+/** Kartica se blago podigne na svoje mesto, jedna za drugom. Vidljiva je od početka, i kad se pokret ne izvrši. */
+function Kartica({ redni, naziv, opis, bojaKljuc, onPress }: { redni: number; naziv: string; opis: string; bojaKljuc?: string; onPress: () => void }) {
+  const pomak = useRef(new Animated.Value(bezPokreta ? 0 : 1)).current;
+  const stisak = useRef(new Animated.Value(1)).current;
+  const drajver = Platform.OS !== 'web';
+  useEffect(() => {
+    if (bezPokreta) return;
+    const a = Animated.spring(pomak, { toValue: 0, delay: redni * 35, speed: 16, bounciness: 5, useNativeDriver: drajver });
+    a.start();
+    return () => a.stop();
+  }, []);
+  const naStisak = (toValue: number) => { if (!bezPokreta) Animated.spring(stisak, { toValue, speed: 40, bounciness: 4, useNativeDriver: drajver }).start(); };
+  const c = boja(bojaKljuc);
+  return (
+    <Animated.View style={[st.mesto, { transform: [{ translateY: pomak.interpolate({ inputRange: [0, 1], outputRange: [0, 24] }) }, { scale: stisak }] }]}>
+      <Pressable
+        accessibilityRole="button" accessibilityLabel={naziv} accessibilityHint={opis}
+        onPress={onPress} onPressIn={() => naStisak(0.96)} onPressOut={() => naStisak(1)}
+        style={[st.kartica, { backgroundColor: c.podloga, borderColor: c.linija }]}
+      >
+        <Text style={st.naziv}>{naziv}</Text>
+        <Text style={st.opis}>{opis}</Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
 
 export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZatvori }: {
   moji: LokalniPodsetnik[];
@@ -16,30 +49,45 @@ export default function PanelSablona({ moji, onPrazna, onIzaberi, onObrisi, onZa
   onZatvori: () => void;
 }) {
   const opis = useProbe().opis('sabloni');
-  const red = (kljuc: string, naziv: string, opis: string, onPress: () => void, brisi?: () => void) => (
-    <View key={kljuc} style={st.red}>
-      <Pressable accessibilityRole="button" accessibilityLabel={naziv} onPress={() => { onZatvori(); onPress(); }} style={({ pressed }) => [st.dodir, pressed && { opacity: 0.55 }]}>
-        <Text style={st.naziv} numberOfLines={2}>{naziv}</Text>
-        {!!opis && <Text style={st.opis} numberOfLines={1}>{opis}</Text>}
-      </Pressable>
-      {brisi && <DugmeIkona ikona="korpa" naziv={`Obriši šablon: ${naziv}`} boja={B.prigusen} onPress={brisi} />}
-    </View>
-  );
+  const izaberi = (f: () => void) => () => { onZatvori(); f(); };
+  const vrste = [
+    { naziv: 'Beleška', opis: 'Slobodan tekst', napravi: onPrazna },
+    ...UGRADJENI.map(s => ({ naziv: s.naziv, opis: s.opis, napravi: () => onIzaberi(s.napravi(new Date())) }))
+  ];
   return (
     <Panel naslov="Šta pravite?" onZatvori={onZatvori}>
-      {red('prazna', 'Beleška', 'Slobodan tekst', onPrazna)}
-      {UGRADJENI.map(s => red(s.naziv, s.naziv, s.opis, () => onIzaberi(s.napravi(new Date()))))}
+      <View style={st.mreza}>
+        {vrste.map((v, i) => <Kartica key={v.naziv} redni={i} naziv={v.naziv} opis={v.opis} bojaKljuc={BOJA_VRSTE[v.naziv]} onPress={izaberi(v.napravi)} />)}
+      </View>
       {moji.length > 0 && <Text style={st.odeljak}>Moji šabloni</Text>}
-      {moji.length > 0 && !!opis && <Text style={st.opis}>{opis}</Text>}
-      {moji.map(s => red(s.uuid_lokalni, s.naslov || 'Šablon', (s.stavke || []).map(x => x.opis).filter(Boolean).join(', '), () => onIzaberi(osnovaOd(s), true), () => onObrisi(s)))}
+      {moji.length > 0 && !!opis && <Text style={[st.opis, { marginBottom: 8 }]}>{opis}</Text>}
+      <View style={{ gap: 10 }}>
+        {moji.map(s => {
+          const c = boja(s.meta?.boja);
+          const naziv = s.naslov || 'Šablon';
+          const sadrzaj = (s.stavke || []).map(x => x.opis).filter(Boolean).join(', ');
+          return (
+            <View key={s.uuid_lokalni} style={[st.moj, { backgroundColor: c.podloga, borderColor: c.linija }]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={naziv} onPress={izaberi(() => onIzaberi(osnovaOd(s), true))} style={({ pressed }) => [st.dodir, pressed && { opacity: 0.55 }]}>
+                <Text style={st.naziv} numberOfLines={2}>{naziv}</Text>
+                {!!sadrzaj && <Text style={st.opis} numberOfLines={1}>{sadrzaj}</Text>}
+              </Pressable>
+              <DugmeIkona ikona="korpa" naziv={`Obriši šablon: ${naziv}`} boja={B.prigusen} onPress={() => onObrisi(s)} />
+            </View>
+          );
+        })}
+      </View>
     </Panel>
   );
 }
 
 const st = stilovi(() => ({
-  red: { flexDirection: 'row', alignItems: 'center' },
-  dodir: { flex: 1, minWidth: 0, minHeight: 56, justifyContent: 'center', paddingVertical: 6 },
-  naziv: { fontSize: 16, fontWeight: '600', color: B.tekst },
+  mreza: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingTop: 8, paddingBottom: 8 },
+  mesto: { flexGrow: 1, flexBasis: '45%', minWidth: 0 },
+  kartica: { flex: 1, minHeight: 108, borderRadius: 24, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 16, gap: 4 },
+  moj: { flexDirection: 'row', alignItems: 'center', borderRadius: 24, borderWidth: 1, paddingRight: 6 },
+  dodir: { flex: 1, minWidth: 0, minHeight: 64, justifyContent: 'center', paddingVertical: 10, paddingLeft: 16 },
+  naziv: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: B.tekst },
   opis: { fontSize: 14, lineHeight: 20, color: B.prigusen },
   odeljak: { fontSize: 14, fontWeight: '600', color: B.prigusen, marginTop: 16, marginBottom: 6 }
 }));

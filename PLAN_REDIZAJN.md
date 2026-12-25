@@ -141,3 +141,7 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - `obrisiNalogIzBaze` je jedino mesto brisanja, i za korisnika i za administratora, u jednoj transakciji.
 - Prijave obrisanog naloga dobijaju `korisnik_id = 0`. Server tom uređaju vraća 410, a aplikacija odvaja beleške od naloga i odjavljuje ga, da odjava ne sakrije ili obriše beleške.
 - `brisanje-naloga.html` je adresa za Google Play (Data safety).
+
+## 1.0.36: izbor pod „Novo“
+
+- Svaka vrsta je kartica u svojoj boji, po dve u redu (`PanelSablona`). Boje su iz palete beležaka, bez ikona. Pokret se ne prikazuje kad je u telefonu isključen.
