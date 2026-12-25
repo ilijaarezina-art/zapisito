@@ -161,7 +161,7 @@ export default function App() {
             <NalogScreen korisnik={korisnik} onNazad={naPocetnu} onPrijava={naPrijavu} onAdmin={() => idiNa({ ime: 'admin' })} onOdjava={odjava} onPromena={setKorisnik} />
           )}
           {ekran.ime === 'podesavanja' && <PodesavanjaScreen korisnik={korisnik} onNazad={naPocetnu} onNalog={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'podesavanja' })} />}
-          {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); izPrijave(ekran.povratak); }} onNazad={() => izPrijave(ekran.povratak)} />}
+          {ekran.ime === 'prijava' && <AuthScreen onUspesanLogin={k => { setKorisnik(k); if (k.privremena_lozinka) naNalog(); else izPrijave(ekran.povratak); }} onNazad={() => izPrijave(ekran.povratak)} />}
           {ekran.ime === 'admin' && <AdminScreen onNazad={naNalog} onPravila={() => idiNa({ ime: 'pravila', iz: 'admin' })} />}
           {ekran.ime === 'pravila' && korisnik && <PravilaScreen korisnik={korisnik} onNazad={() => idiNa({ ime: ekran.iz })} />}
         </View>

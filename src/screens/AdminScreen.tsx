@@ -10,12 +10,15 @@ import {
   Alert,
   RefreshControl,
   Modal,
-  Platform
+  Platform,
+  Share
 } from 'react-native';
 import { BESPLATNO, citajDatum, nazivProbe, pisiDatum, PROBE, Proba, posleIsteka, pretplataVazi, stanjePretplate } from '../services/pretplata';
 import { usePodesavanja } from '../services/podesavanja';
 import { KorisnikCache, StorageService } from '../services/storage';
 import { DEFAULT_API_URL, SyncService } from '../services/sync';
+import { Dugme } from '../ui/Dugmad';
+import { Panel } from '../ui/Panel';
 import PregledPretplate from '../ui/PregledPretplate';
 import { B, stilovi, potvrdi } from '../ui/tema';
 
@@ -29,6 +32,7 @@ interface KorisnikAdminData {
   besplatni_unosi_iskorisceno: number;
   is_active: number;
   rola: string;
+  email?: string | null;
   ukupno_podsetnika: number;
   /** Broj potrošenih proba po stavkama. */
   probe?: Partial<Record<Proba, number>>;
@@ -52,6 +56,8 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
   const [prikazaniMesec, setPrikazaniMesec] = useState(new Date().getMonth());
   const [izabraniDatum, setIzabraniDatum] = useState<Date>(new Date());
   const [saljeZahtev, setSaljeZahtev] = useState(false);
+  const [privremena, setPrivremena] = useState<{ ime: string; lozinka: string } | null>(null);
+  const [kopirano, setKopirano] = useState(false);
   const pravila = usePodesavanja().probe;
   const [objasnjenje, setObjasnjenje] = useState(false);
   const [korisnik, setKorisnik] = useState<KorisnikCache | null>(null);
@@ -226,6 +232,20 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
     else Alert.alert('Probe nisu vraćene', r.poruka);
   };
 
+  const napraviLozinku = async (k: KorisnikAdminData) => {
+    if (!(await potvrdi('Napraviti privremenu lozinku?', `Dosadašnja lozinka korisnika ${k.korisnicko_ime} prestaje da važi i biće odjavljen na svim uređajima. Prvo proverite da se zaista javio vlasnik naloga.`, 'Napravi lozinku'))) return;
+    const r = await SyncService.pozovi('admin_nova_lozinka', korisnik?.token || '', { korisnik_id: k.id });
+    if (r.ok && r.podaci?.privremena_lozinka) { setKopirano(false); setPrivremena({ ime: k.korisnicko_ime, lozinka: r.podaci.privremena_lozinka }); }
+    else Alert.alert('Lozinka nije napravljena', r.poruka || 'Pokušajte ponovo.');
+  };
+  const prosledi = async () => {
+    const poruka = `ZapišiTo: korisničko ime je ${privremena!.ime}, a privremena lozinka ${privremena!.lozinka}. Posle prijave izaberite svoju lozinku.`;
+    try {
+      if (Platform.OS === 'web') { await navigator.clipboard.writeText(poruka); setKopirano(true); }
+      else await Share.share({ message: poruka });
+    } catch (e) { Alert.alert('Nije uspelo', 'Prepišite lozinku sa ekrana.'); }
+  };
+
   const krajIzabranog = new Date(izabraniDatum.getFullYear(), izabraniDatum.getMonth(), izabraniDatum.getDate(), 23, 59, 59);
   const prekida = krajIzabranog < new Date();
 
@@ -300,6 +320,7 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
                   </View>
                 </View>
 
+                {!!item.email && <Text style={[styles.infoTekst, { marginTop: 8 }]}>Mejl: <Text style={{ color: B.tekst }}>{item.email}</Text></Text>}
                 <View style={styles.infoRow}>
                   <Text style={styles.infoTekst}>
                     Beležaka na serveru: <Text style={{ color: B.tekst }}>{item.ukupno_podsetnika}</Text>
@@ -326,6 +347,12 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
                     {stanje.opis} {stanje.vrsta === 'aktivna' ? 'Sve mogućnosti su otključane.' : pravila.server === BESPLATNO ? 'Beleške se čuvaju i na serveru.' : 'Nove beleške ostaju samo na uređaju korisnika.'}
                   </Text>
                 </View>
+
+                {item.id !== 1 && item.id !== korisnik?.id && (
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Privremena lozinka: ${item.korisnicko_ime}`} style={[styles.btnObjasnjenje, { marginTop: 14 }]} onPress={() => napraviLozinku(item)}>
+                    <Text style={styles.btnObjasnjenjeTekst}>Privremena lozinka</Text>
+                  </TouchableOpacity>
+                )}
 
                 <View style={styles.akcijeRow}>
                   {/* Taster za otvaranje kalendara */}
@@ -354,6 +381,18 @@ export default function AdminScreen({ onNazad, onPravila }: { onNazad: () => voi
             );
           }}
         />
+      )}
+
+      {privremena && (
+        <Panel naslov="Privremena lozinka" onZatvori={() => setPrivremena(null)}>
+          <View style={{ gap: 12, paddingVertical: 4 }}>
+            <Text style={styles.lozinkaOpis}>Korisnik: {privremena.ime}</Text>
+            <Text selectable accessibilityLabel={`Lozinka: ${privremena.lozinka.split('').join(' ')}`} style={styles.lozinka}>{privremena.lozinka}</Text>
+            <Text style={styles.lozinkaOpis}>Prikazuje se samo sada, zato je odmah prosledite. Posle prijave aplikacija traži od korisnika da izabere svoju.</Text>
+            <Dugme tekst={Platform.OS !== 'web' ? 'Pošalji korisniku' : kopirano ? 'Kopirano' : 'Kopiraj poruku za korisnika'} onPress={prosledi} />
+            <Dugme tekst="Zatvori" vrsta="sporedno" onPress={() => setPrivremena(null)} />
+          </View>
+        </Panel>
       )}
 
       {/* MODAL: MODERAN KALENDAR ZA ODABIR DATUMA */}
@@ -524,6 +563,8 @@ const styles = stilovi(() => ({
 
   // Stilovi za Kalendar Modal
   objasnjenje: { fontSize: 14, lineHeight: 20, color: B.prigusen, marginTop: 12 },
+  lozinka: { fontSize: 32, lineHeight: 42, fontWeight: '700', letterSpacing: 4, textAlign: 'center', color: B.tekst, backgroundColor: B.akcenatSvetli, borderRadius: 12, paddingVertical: 12, fontFamily: 'monospace' },
+  lozinkaOpis: { fontSize: 15, lineHeight: 22, color: B.tekst },
   btnObjasnjenje: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 12, borderWidth: 1, borderColor: B.linija, backgroundColor: B.povrsina },
   btnObjasnjenjeTekst: { fontSize: 15, fontWeight: '600', color: B.tekst },
   modalOverlay: { flexGrow: 1, justifyContent: 'center', padding: 20 },

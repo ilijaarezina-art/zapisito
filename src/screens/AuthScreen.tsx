@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Linking,
   KeyboardAvoidingView,
   Platform,
   ScrollView
@@ -14,6 +15,8 @@ import { StorageService, KorisnikCache, LicencaCache } from '../services/storage
 import { DEFAULT_API_URL } from '../services/sync';
 import { B, stilovi } from '../ui/tema';
 
+const PODRSKA = 'network@smederevoonline.rs';
+
 interface AuthScreenProps {
   onUspesanLogin: (korisnik: KorisnikCache) => void;
   onNazad: () => void;
@@ -21,6 +24,7 @@ interface AuthScreenProps {
 
 export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps) {
   const [jeRegistracija, setJeRegistracija] = useState(false);
+  const [zaboravljena, setZaboravljena] = useState(false);
   const [korisnickoIme, setKorisnickoIme] = useState('');
   const [lozinka, setLozinka] = useState('');
   const [prikaziLozinku, setPrikaziLozinku] = useState(false);
@@ -111,7 +115,8 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
           role: data.korisnik.role,
           korisnicko_ime: data.korisnik.korisnicko_ime,
           ime: data.korisnik.ime,
-          token: data.token
+          token: data.token,
+          privremena_lozinka: !!data.korisnik.privremena_lozinka
         };
 
         const licencaData: LicencaCache = {
@@ -261,6 +266,17 @@ export default function AuthScreen({ onUspesanLogin, onNazad }: AuthScreenProps)
                 : 'Nemate nalog? Registrujte se'}
             </Text>
           </TouchableOpacity>
+
+          {!jeRegistracija && (
+            <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: zaboravljena }} style={styles.btnPrebaci} onPress={() => setZaboravljena(!zaboravljena)}>
+              <Text style={styles.btnPrebaciTekst}>Zaboravili ste lozinku?</Text>
+            </TouchableOpacity>
+          )}
+          {!jeRegistracija && zaboravljena && (
+            <Text style={[styles.pomoc, { marginTop: 4, textAlign: 'center' }]}>
+              Pišite na <Text accessibilityRole="link" style={{ color: B.akcenat, fontWeight: '700' }} onPress={() => Linking.openURL(`mailto:${PODRSKA}?subject=${encodeURIComponent('ZapišiTo: zaboravljena lozinka')}`)}>{PODRSKA}</Text> sa mejla kojim ste se registrovali i navedite korisničko ime. Dobićete privremenu lozinku.
+            </Text>
+          )}
 
           <TouchableOpacity style={styles.btnPrebaci} onPress={onNazad}>
             <Text style={styles.btnPrebaciTekst}>Nastavi bez naloga</Text>

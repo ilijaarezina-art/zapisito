@@ -27,6 +27,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
   const [email, setEmail] = useState('');
   const [telefon, setTelefon] = useState('');
   const [lozinka, setLozinka] = useState('');
+  const [vidljiva, setVidljiva] = useState(false);
 
   useEffect(() => { StorageService.getLicenca().then(setLicenca); }, []);
 
@@ -65,22 +66,36 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
     if (!korisnik) return;
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return Alert.alert('Neispravna mejl adresa', 'Upišite je kao petar@gmail.com.');
     if (telefon.trim() && !/^(\+3810?6|06)\d{6,8}$/.test(telefon.replace(/[\s\-\/]/g, ''))) return Alert.alert('Neispravan broj telefona', 'Broj treba da počinje sa 06 ili +3816.');
-    if (lozinka.trim() && lozinka.trim().length < 6) return Alert.alert('Prekratka lozinka', 'Nova lozinka mora da ima najmanje 6 znakova.');
+    if (!korisnik.privremena_lozinka && lozinka.trim() && lozinka.trim().length < 6) return Alert.alert('Prekratka lozinka', 'Nova lozinka mora da ima najmanje 6 znakova.');
     setRadi(true);
     const r = await SyncService.pozovi('update_profile', korisnik.token, {
       ime: ime.trim(),
       // Prazna polja se ne šalju, da ne obrišu ono što je već na nalogu
       ...(email.trim() ? { email: email.trim() } : {}),
       ...(telefon.trim() ? { broj_telefona: telefon.trim() } : {}),
-      ...(lozinka.trim() ? { nova_lozinka: lozinka.trim() } : {})
+      ...(lozinka.trim() && !korisnik.privremena_lozinka ? { nova_lozinka: lozinka.trim() } : {})
     });
     setRadi(false);
     if (!r.ok) return Alert.alert('Nije sačuvano', r.poruka);
     const novi = { ...korisnik, ime: ime.trim() || null };
     await StorageService.sacuvajKorisnika(novi);
     onPromena(novi);
-    setLozinka('');
+    if (!korisnik.privremena_lozinka) setLozinka('');
     Alert.alert('Sačuvano', 'Podaci naloga su izmenjeni.');
+  };
+
+  const sacuvajLozinku = async () => {
+    if (!korisnik) return;
+    if (lozinka.trim().length < 6) return Alert.alert('Prekratka lozinka', 'Nova lozinka mora da ima najmanje 6 znakova.');
+    setRadi(true);
+    const r = await SyncService.pozovi('update_profile', korisnik.token, { nova_lozinka: lozinka.trim() });
+    setRadi(false);
+    if (!r.ok) return Alert.alert('Lozinka nije promenjena', r.poruka);
+    const novi = { ...korisnik, privremena_lozinka: false };
+    await StorageService.sacuvajKorisnika(novi);
+    onPromena(novi);
+    setLozinka('');
+    Alert.alert('Lozinka je promenjena', 'Od sada se prijavljujete novom lozinkom.');
   };
 
   const obrisiNalog = async () => {
@@ -112,6 +127,15 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
       </View>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={[st.sadrzaj, { paddingBottom: 32 + ivice.bottom }]} keyboardShouldPersistTaps="handled">
+          {korisnik?.privremena_lozinka && (
+            <View style={[st.blok, st.vazno]}>
+              <Text style={st.podnaslov}>Promenite privremenu lozinku</Text>
+              <Text style={st.tekst}>Prijavili ste se lozinkom koju vam je dao administrator. Izaberite svoju, od najmanje 6 znakova.</Text>
+              {polje('Nova lozinka', lozinka, setLozinka, { secureTextEntry: !vidljiva, autoCapitalize: 'none', autoCorrect: false })}
+              <Dugme tekst={vidljiva ? 'Sakrij lozinku' : 'Prikaži lozinku'} vrsta="sporedno" onPress={() => setVidljiva(!vidljiva)} />
+              <Dugme tekst="Sačuvaj lozinku" onemoguceno={radi || !lozinka.trim()} onPress={sacuvajLozinku} />
+            </View>
+          )}
           <View style={st.blok}>
             <Text style={st.podnaslov}>{!korisnik ? 'Koristite besplatnu verziju' : stanje.naziv}</Text>
             <Text style={st.tekst}>
@@ -147,7 +171,7 @@ export default function NalogScreen({ korisnik, onNazad, onPrijava, onAdmin, onO
                 {polje('Ime i prezime', ime, setIme)}
                 {polje('Novi mejl', email, setEmail, { keyboardType: 'email-address', autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
                 {polje('Novi broj telefona', telefon, setTelefon, { keyboardType: 'phone-pad', placeholder: 'Prazno ostaje nepromenjeno' })}
-                {polje('Nova lozinka', lozinka, setLozinka, { secureTextEntry: true, autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
+                {!korisnik.privremena_lozinka && polje('Nova lozinka', lozinka, setLozinka, { secureTextEntry: true, autoCapitalize: 'none', placeholder: 'Prazno ostaje nepromenjeno' })}
                 <Dugme tekst="Sačuvaj izmene" onemoguceno={radi} onPress={sacuvajProfil} />
               </View>
               <View style={st.blok}>
@@ -169,6 +193,7 @@ const st = stilovi(() => ({
   naslov: { fontSize: 20, fontWeight: '700', color: B.tekst },
   sadrzaj: { width: '100%', maxWidth: SIRINA_TEKSTA, alignSelf: 'center', paddingHorizontal: 16, gap: 28, paddingTop: 8 },
   blok: { gap: 12 },
+  vazno: { backgroundColor: B.akcenatSvetli, borderRadius: 14, padding: 14 },
   podnaslov: { fontSize: 18, fontWeight: '700', color: B.tekst },
   tekst: { fontSize: 15, lineHeight: 22, color: B.prigusen },
   polje: { gap: 6 },

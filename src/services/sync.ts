@@ -53,11 +53,11 @@ export const SyncService = {
     return uToku;
   },
 
-  async pozovi(akcija: string, token: string, telo: object): Promise<{ ok: boolean; poruka: string }> {
+  async pozovi(akcija: string, token: string, telo: object): Promise<{ ok: boolean; poruka: string; podaci?: any }> {
     try {
       const r = await posalji(akcija, token, telo);
       const d = await r.json().catch(() => ({}));
-      return { ok: r.ok, poruka: d.message || (r.ok ? '' : 'Server nije prihvatio zahtev.') };
+      return { ok: r.ok, poruka: d.message || (r.ok ? '' : 'Server nije prihvatio zahtev.'), podaci: d };
     } catch (e) {
       return { ok: false, poruka: 'Nema veze sa serverom. Pokušajte ponovo.' };
     }

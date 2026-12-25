@@ -221,6 +221,15 @@ function osigurajJedinstvenMejl($pdo) {
     }
 }
 
+/** Oznaka da korisnik koristi lozinku koju mu je dao administrator, dok je sam ne promeni. */
+function osigurajPrivremenuLozinku($pdo) {
+    try {
+        $pdo->query("SELECT lozinka_privremena FROM korisnici LIMIT 1")->fetch();
+    } catch (\PDOException $e) {
+        $pdo->exec("ALTER TABLE korisnici ADD COLUMN lozinka_privremena TINYINT(1) NOT NULL DEFAULT 0");
+    }
+}
+
 /** Vraća otisak ispravnog i slobodnog mejla, a u suprotnom javlja korisniku šta nije u redu. */
 function proveriMejl($pdo, string $mejl, int $zaKorisnika = 0): string {
     if ($mejl === '') odgovoriGreskom(400, 'Upišite mejl adresu. Jedan mejl važi za jedan nalog.');
@@ -488,6 +497,7 @@ switch ($action) {
                 "role" => $user['role_naziv'],
                 "korisnicko_ime" => $user['korisnicko_ime'],
                 "ime" => $user['ime'],
+                "privremena_lozinka" => !empty($user['lozinka_privremena']),
                 "token_active" => $pretplataAktivna,
                 "token_expires_at" => $user['token_expires_at'],
                 "besplatni_unosi_iskorisceno" => (int)$user['besplatni_unosi_iskorisceno'],
@@ -828,7 +838,7 @@ switch ($action) {
     // ----------------------------------------------------
     case 'admin_users':
         zahtevajAdmina($pdo);
-        $stmt = $pdo->query("SELECT k.id, k.korisnicko_ime, k.ime, k.prezime, k.broj_telefona, 
+        $stmt = $pdo->query("SELECT k.id, k.korisnicko_ime, k.ime, k.prezime, k.broj_telefona, k.email, 
                                     k.token_active, k.token_expires_at, k.besplatni_unosi_iskorisceno, 
                                     k.is_active, k.created_at, r.naziv as rola,
                                     (SELECT COUNT(*) FROM podsetnici WHERE korisnik_id = k.id) as ukupno_podsetnika
@@ -884,6 +894,27 @@ switch ($action) {
     // ----------------------------------------------------
     // ADMIN: BLOKIRANJE / ODBLOKIRANJE KORISNIKA
     // ----------------------------------------------------
+    // Lozinku pravi server i vraća je samo ovaj put. U bazi stoji samo njen otisak.
+    case 'admin_nova_lozinka':
+        $admin = zahtevajAdmina($pdo);
+        $targetId = (int)($input['korisnik_id'] ?? 0);
+        if ($targetId === (int)$admin['id'] || $targetId === 1) odgovoriGreskom(400, 'Lozinku ovog naloga menja njegov vlasnik, pod „Nalog i pretplata“.');
+        $st = $pdo->prepare("SELECT korisnicko_ime FROM korisnici WHERE id = ?");
+        $st->execute([$targetId]);
+        $ime = $st->fetchColumn();
+        if ($ime === false) odgovoriGreskom(404, 'Korisnik ne postoji.');
+        // Bez znakova koji se mešaju kad se diktiraju: 0 i o, 1, l i i
+        $znakovi = 'abcdefghjkmnpqrstuvwxyz23456789';
+        $lozinka = '';
+        for ($i = 0; $i < 8; $i++) $lozinka .= $znakovi[random_int(0, strlen($znakovi) - 1)];
+        osigurajPrivremenuLozinku($pdo);
+        $pdo->prepare("UPDATE korisnici SET lozinka = ?, lozinka_privremena = 1 WHERE id = ?")->execute([password_hash($lozinka, PASSWORD_BCRYPT), $targetId]);
+        // Ko je do sada bio prijavljen na taj nalog mora ponovo da se prijavi
+        osigurajTabelePrijave($pdo);
+        $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ?")->execute([$targetId]);
+        echo json_encode(["status" => "success", "korisnicko_ime" => $ime, "privremena_lozinka" => $lozinka]);
+        break;
+
     case 'admin_toggle_status':
         zahtevajAdmina($pdo);
         $targetId = (int)($input['korisnik_id'] ?? 0);
@@ -940,8 +971,12 @@ switch ($action) {
                 echo json_encode(["status" => "error", "message" => "Lozinka mora imati najmanje 6 karaktera."]);
                 exit();
             }
+            if (!empty($prijavljen['lozinka_privremena']) && password_verify($novaLozinka, $prijavljen['lozinka'])) {
+                odgovoriGreskom(400, 'Ovo je privremena lozinka. Izaberite neku svoju.');
+            }
+            osigurajPrivremenuLozinku($pdo);
             $hash = password_hash($novaLozinka, PASSWORD_BCRYPT);
-            $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ?, lozinka = ? WHERE id = ?");
+            $upd = $pdo->prepare("UPDATE korisnici SET ime = ?, broj_telefona = ?, lozinka = ?, lozinka_privremena = 0 WHERE id = ?");
             $upd->execute([$ime, $telefon, $hash, $userId]);
             // Nova lozinka odjavljuje sve druge uređaje
             $pdo->prepare("DELETE FROM sesije WHERE korisnik_id = ? AND token_hash <> ?")

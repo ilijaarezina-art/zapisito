@@ -91,6 +91,8 @@ export interface KorisnikCache {
   korisnicko_ime: string;
   ime: string | null;
   token: string;
+  /** Prijavljen je lozinkom koju mu je dao administrator, pa treba da je promeni. */
+  privremena_lozinka?: boolean;
 }
 
 const STORAGE_KEYS = {

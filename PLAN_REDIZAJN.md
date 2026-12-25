@@ -121,3 +121,9 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Mejl je obavezan pri registraciji i ne može da se ponovi. Kod se ne šalje, pa se ne proverava da li adresa pripada korisniku.
 - `email_otisak` (SHA-256, jedinstven indeks) je isti za velika slova, dodatak iza „+“ i tačke kod Gmail-a. Kolona se dodaje sama pri prvoj registraciji ili izmeni mejla.
 - Nalozi od ranije rade i bez mejla. Mejl može da se promeni, ali ne i da se obriše.
+
+## 1.0.33: privremena lozinka
+
+- Administracija, dugme „Privremena lozinka“ (`admin_nova_lozinka`): server pravi lozinku od 8 znakova, vraća je samo jednom, odjavljuje korisnika svuda i postavlja `lozinka_privremena`. Ne važi za glavni i za sopstveni nalog.
+- Posle prijave privremenom lozinkom otvara se „Nalog i pretplata“ sa poljem za novu. Podsetnik stoji dok je korisnik ne promeni, ali ga ne sprečava da koristi aplikaciju.
+- Na prijavi piše kome se obraća ko je zaboravio lozinku. Administrator vidi mejl naloga, da proveri ko se javio.
