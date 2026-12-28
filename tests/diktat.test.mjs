@@ -168,3 +168,20 @@ test('ponovljena celina sa ispravljenom poslednjom reci', () => {
   const s = new SastavljacGovora(true); s.primi('kupi hleb i mlek', true); s.primi('kupi hleb i mleko i jaja', true);
   assert.equal(s.stanje().tekst, 'kupi hleb i mlek i jaja');
 });
+test('mikrofon zanemi posle 55 s: 15 stavki u nabavci se upise do kraja', sa(async tik => {
+  const { dik, motor, log, d: sad } = pripremi({ naStani: x => x.kraj() }); await dik.pokreni(); sad().pocetak();
+  const stavke = Array.from({ length: 15 }, (_, i) => `artikal${i + 1}`);
+  let pocetak = Date.now(), broj = motor.sesija;
+  for (const s of stavke) {
+    if (motor.sesija !== broj) { broj = motor.sesija; pocetak = Date.now(); sad().pocetak(); }
+    if (Date.now() - pocetak < 55000) sad().rezultat(s, true);
+    for (let i = 0; i < 50; i++) tik(100);
+  }
+  assert.deepEqual(log.stavke, stavke); assert.ok(motor.sesija > 1); assert.equal(dik.radi, true); assert.deepEqual(log.greske, []);
+}));
+test('zanemela sesija se menja posle 10 s, i kad se ne zatvori sama, a prikazane reci ostaju', sa(async tik => {
+  const { dik, motor, log, d } = pripremi(); await dik.pokreni(); d().pocetak();
+  d().rezultat('hleb', false); const stara = d(); tik(9900); assert.equal(motor.sesija, 1);
+  tik(200); assert.equal(motor.stao, 1); tik(700); assert.equal(motor.prekinut, 1); tik(300); assert.equal(motor.sesija, 2);
+  stara.rezultat('duh', true); d().rezultat('mleko', true); assert.equal(log.tekst, 'hleb\nmleko');
+}));

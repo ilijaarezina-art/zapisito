@@ -242,6 +242,16 @@ const TISINA_ZA_GASENJE_MS = 120000;
 const CEKANJE_ZAVRSNOG_MS = 3000;
 /** Ponovo otvoren mikrofon mora da se javi za ovoliko, inače se otvara nova sesija. */
 const CEKANJE_POCETKA_MS = 4000;
+/**
+ * Prepoznavanje posle otprilike minut ume da zanemi: mikrofon izgleda uključeno, a reči ne stižu, ni greška, ni kraj.
+ * Zato se sesija menja novom u prvoj pauzi posle pola minuta, dok niko ne govori.
+ */
+const STARA_SESIJA_MS = 30000;
+const ZATISJE_MS = 1500;
+/** Ako je ipak zanemela, ne čeka se duže od ovoga. */
+const BEZ_REZULTATA_MS = 10000;
+/** Koliko se čeka da se stara sesija uredno zatvori. */
+const CEKANJE_ZATVARANJA_MS = 700;
 
 export class Diktat {
   private motor: MotorGovora;
@@ -259,6 +269,7 @@ export class Diktat {
   private tRestart: any = null;
   private tKraj: any = null;
   private tPocetak: any = null;
+  private tObnova: any = null;
   private slusaoJe = false;
   private gasenje: Promise<string> | null = null;
   private cekaKraj: (() => void) | null = null;
@@ -335,10 +346,11 @@ export class Diktat {
     this.pocetakSesije = Date.now();
     this.biloRezultata = false;
     // Prvi put se ne meri, jer korisnik možda još odobrava mikrofon
-    if (this.slusaoJe) this.tPocetak = setTimeout(() => { if (moja()) { this.motor.prekini(); this.naKraj(); } }, CEKANJE_POCETKA_MS);
+    clearTimeout(this.tObnova);
+    if (this.slusaoJe) { this.zakaziObnovu(BEZ_REZULTATA_MS); this.tPocetak = setTimeout(() => { if (moja()) { this.motor.prekini(); this.naKraj(); } }, CEKANJE_POCETKA_MS); }
     try {
       await this.motor.pokreni({
-        pocetak: () => { if (moja()) { this.slusaoJe = true; clearTimeout(this.tPocetak); this.o.onPocetak?.(); } },
+        pocetak: () => { if (moja()) { this.slusaoJe = true; clearTimeout(this.tPocetak); this.o.onPocetak?.(); this.zakaziObnovu(BEZ_REZULTATA_MS); } },
         rezultat: (t, z) => { if (moja()) this.naRezultat(t, z); },
         greska: (k, p) => { if (moja()) this.naGresku(k, p); },
         kraj: () => { if (moja()) this.naKraj(); }
@@ -349,6 +361,18 @@ export class Diktat {
     }
   }
 
+  /** Zatvara sesiju i otvara novu. Reči koje su već prikazane ostaju. */
+  private zakaziObnovu(zaMs: number) {
+    clearTimeout(this.tObnova);
+    const id = this.sesija;
+    const vazi = () => id === this.sesija && this.aktivan && !this.zavrsen && !this.tRestart;
+    this.tObnova = setTimeout(() => {
+      if (!vazi()) return;
+      this.tObnova = setTimeout(() => { if (vazi()) { this.motor.prekini(); this.naKraj(); } }, CEKANJE_ZATVARANJA_MS);
+      this.motor.stani(); // poslednje reči stižu pre kraja
+    }, zaMs);
+  }
+
   private naRezultat(tekst: string, zavrsni: boolean) {
     if (!tekst.trim() && !(zavrsni && this.s.imaPrivremeno)) return;
     this.biloRezultata = true;
@@ -357,6 +381,7 @@ export class Diktat {
     this.brziPrekidi = 0;
     this.mrezneGreske = 0;
     this.osveziTisinu();
+    this.zakaziObnovu(Date.now() - this.pocetakSesije > STARA_SESIJA_MS ? ZATISJE_MS : BEZ_REZULTATA_MS);
     const pre = this.s.stanje().tekst;
     const zakljucene = this.s.primi(tekst, zavrsni);
     this.javiStavke(zakljucene);
@@ -387,6 +412,7 @@ export class Diktat {
   private naKraj() {
     if (this.tKraj) { clearTimeout(this.tKraj); this.tKraj = null; }
     clearTimeout(this.tPocetak);
+    clearTimeout(this.tObnova);
     this.javiStavke(this.s.potvrdiPrivremeno());
     this.javiPromenu();
 
@@ -442,8 +468,8 @@ export class Diktat {
   }
 
   private ocistiTajmere() {
-    [this.tPauza, this.tTisina, this.tRestart, this.tKraj, this.tPocetak].forEach(t => t && clearTimeout(t));
-    this.tPauza = this.tTisina = this.tRestart = this.tKraj = this.tPocetak = null;
+    [this.tPauza, this.tTisina, this.tRestart, this.tKraj, this.tPocetak, this.tObnova].forEach(t => t && clearTimeout(t));
+    this.tPauza = this.tTisina = this.tRestart = this.tKraj = this.tPocetak = this.tObnova = null;
   }
 
   private javiStavke(stavke: string[]) {

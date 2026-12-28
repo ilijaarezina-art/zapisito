@@ -177,3 +177,7 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 - Ko izgubi pristup: usklađena lista nestaje, a nepotvrđene izmene ostaju kao njegova kopija sa novom oznakom.
 - Pravila `slike` (početno 10 proba) i `zajednicke` (početno uz pretplatu, bez proba). Pretplata treba samo vlasniku liste.
 - Android: nova dozvola CAMERA. Galerija se otvara sistemskim izborom, bez dozvole. Pre sledećeg izdanja dopuniti Data safety u Play Console.
+
+## 1.0.42: diktat koji je stajao posle 11 ili 12 stavki
+
+- Prepoznavanje govora posle oko minut ume da zanemi bez greške i bez kraja. `Diktat` (`diktat.ts`) zato menja sesiju novom u prvoj pauzi posle 30 sekundi, a sesiju koja 10 sekundi ne javi nijednu reč zatvara i otvara novu. Prikazane reči ostaju.
