@@ -181,3 +181,8 @@ Aplikaciju koriste i majstori i profesori, pa važi:
 ## 1.0.42: diktat koji je stajao posle 11 ili 12 stavki
 
 - Prepoznavanje govora posle oko minut ume da zanemi bez greške i bez kraja. `Diktat` (`diktat.ts`) zato menja sesiju novom u prvoj pauzi posle 30 sekundi, a sesiju koja 10 sekundi ne javi nijednu reč zatvara i otvara novu. Prikazane reči ostaju.
+
+## 1.0.43: dug diktat se vidi dok traje
+
+- Zapisnik: stranica prati red koji se upisuje, a „Zaustavi“ je dole dok se govori, kao kod ostalih vrsta.
+- Termin prikazuje poslednje izgovorene reči, a posao posle pauze javlja šta je upisano.

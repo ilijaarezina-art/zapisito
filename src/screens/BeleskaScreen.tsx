@@ -69,6 +69,12 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
   metaRef.current = meta;
   const zive = useRef<string[]>([]); // stavke koje se upravo diktiraju
   const skrol = useRef<ScrollView>(null);
+  const vidljivo = useRef({ od: 0, visina: 0 });
+  /** Dok se diktira u polje zapisnika, stranica prati red koji se upisuje. */
+  const pratiDno = (dno: number) => {
+    const { od, visina } = vidljivo.current;
+    if (visina && dno > od + visina) skrol.current?.scrollTo({ y: dno - visina + 16, animated: true });
+  };
   const [izabrano, setIzabrano] = useState<string | null>(null);
   const polja = useRef<Record<string, TextInput | null>>({});
 
@@ -392,7 +398,10 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
       </View>
 
       {!ucitano ? <ActivityIndicator color={B.akcenat} style={{ flex: 1 }} /> : (
-        <ScrollView ref={skrol} style={{ flex: 1 }} scrollEnabled={!prevlaci} contentContainerStyle={st.sadrzaj} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={skrol} scrollEventThrottle={32}
+          onLayout={e => { vidljivo.current.visina = e.nativeEvent.layout.height; }} onScroll={e => { vidljivo.current.od = e.nativeEvent.contentOffset.y; }}
+          style={{ flex: 1 }} scrollEnabled={!prevlaci} contentContainerStyle={st.sadrzaj} keyboardShouldPersistTaps="handled">
           <Text style={st.vrsta} accessibilityRole="header">{vrsta}</Text>
           {!!deljeno && (
             <Pressable accessibilityRole="button" onPress={() => setPanel('zajednicka')} style={({ pressed }) => [st.deljeno, pressed && { opacity: 0.6 }]}>
@@ -416,18 +425,19 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
             const ovde = slusa === s.id;
             const redovi = vrednost.split('\n');
             return (
-              <View key={s.id} style={st.deo}>
+              <View key={s.id} style={st.deo} onLayout={e => { const { y, height } = e.nativeEvent.layout; if (ovde) pratiDno(y + height); }}>
                 <View style={st.deoVrh}>
                   <Text style={st.deoNaziv}>{naziv}</Text>
-                  <Pressable
-                    accessibilityRole="button" accessibilityLabel={ovde ? `Zaustavi: ${naziv}` : `Govori: ${naziv}`} onPress={() => govori(s.id)}
-                    style={({ pressed }) => [st.govori, ovde && { backgroundColor: B.snimanje }, pressed && { opacity: 0.6 }]}
-                  >
-                    <Ikona naziv={ovde ? 'pauza' : 'mikrofon'} velicina={18} boja={ovde ? '#FFFFFF' : B.akcenat} />
-                    <Text style={[st.govoriTekst, ovde && { color: '#FFFFFF' }]}>{ovde ? 'Zaustavi' : 'Govori'}</Text>
-                  </Pressable>
+                  {ovde ? <Text style={st.upisSe}>Ovde se upisuje</Text> : (
+                    <Pressable
+                      accessibilityRole="button" accessibilityLabel={`Govori: ${naziv}`} onPress={() => govori(s.id)}
+                      style={({ pressed }) => [st.govori, pressed && { opacity: 0.6 }]}
+                    >
+                      <Ikona naziv="mikrofon" velicina={18} boja={B.akcenat} />
+                      <Text style={st.govoriTekst}>Govori</Text>
+                    </Pressable>
+                  )}
                 </View>
-                {ovde && !!vrednost.trim() && <Text style={st.nazivPolja}>{stanjeGovora}</Text>}
                 <View style={[st.deoUnos, (ovde || izabrano === s.id) && { borderColor: B.akcenat }]}>
                   {redovi.map((r, i) => (
                     <View key={i} style={[st.deoRed, i > 0 && st.deoRedSledeci]}>
@@ -505,7 +515,7 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
 
       <View style={[st.dno, { paddingBottom: 10 + ivice.bottom, borderTopColor: c.linija }]}>
         {traka}
-        {slusa === 'stavke' && <Text style={st.slusam} accessibilityLiveRegion="polite">{stanjeGovora.startsWith('Slušam') ? `Slušam. Pauza od ${pauzaRecima()} počinje novu stavku.` : stanjeGovora}</Text>}
+        {!!slusa && <Text style={st.slusam} accessibilityLiveRegion="polite">{stanjeGovora.startsWith('Slušam') ? `Slušam. Pauza od ${pauzaRecima()} počinje novu stavku.` : stanjeGovora}</Text>}
         {!slusa && !!probe.opis(kljucGovora, uuidRef.current) && <Text style={st.probe}>{probe.opis(kljucGovora, uuidRef.current)}</Text>}
         <View style={st.dnoRed}>
           <View style={{ flexDirection: 'row' }}>
@@ -513,7 +523,7 @@ export default function BeleskaScreen({ uuid, snimaj, onNazad }: Props) {
             <DugmeSaNazivom ikona="oznaka" naziv="Oznake" onPress={() => setPanel('oznake')} />
             <DugmeSaNazivom ikona="podeli" naziv="Podeli" onPress={() => setPanel('podeli')} />
           </View>
-          {!zapisnik && <DugmeGovora slusa={!!slusa} zavrsava={zavrsava} onPress={govoriStavke} />}
+          {(!zapisnik || !!slusa) && <DugmeGovora slusa={!!slusa} zavrsava={zavrsava} onPress={govoriStavke} />}
         </View>
       </View>
 
@@ -573,6 +583,8 @@ const st = stilovi(() => ({
   deoVrh: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingLeft: 4 },
   deoNaziv: { flexShrink: 1, fontSize: 17, fontWeight: '700', color: B.tekst },
   govori: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 22, backgroundColor: B.akcenatSvetli },
+  // Ista visina kao dugme, da se polje ne pomeri kad govor počne
+  upisSe: { minHeight: 44, lineHeight: 44, fontSize: 15, fontWeight: '600', color: B.akcenat },
   govoriTekst: { fontSize: 15, fontWeight: '700', color: B.akcenat },
   deoUnos: { width: '100%', minHeight: 52, borderWidth: 2, borderColor: B.linija, borderRadius: 12, backgroundColor: B.povrsina, paddingLeft: 12, justifyContent: 'center' },
   deoRed: { flexDirection: 'row', alignItems: 'center' },

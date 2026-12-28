@@ -45,6 +45,9 @@ export interface ObrazacProps {
 export const PRIMER_POSLA = 'Recite na primer: lepak 1200 kg po 95 dinara.';
 export const PRIMER_TERMINA = 'Recite na primer: Jovan Petrović, 064 123 4567, sutra u 10, krečenje.';
 
+/** Kod dužeg govora se vidi kraj, a ne početak: po njemu se zna da upis i dalje radi. */
+const poslednjeReci = (t: string) => (t.length > 110 ? `... ${t.slice(t.indexOf(' ', t.length - 110) + 1)}` : t);
+
 /** Ekran za posao i termin. Sve se čuva samo, kao i u beleškama. */
 export default function ObrazacScreen({ uuid, nov = false, korisnik, onNazad, onFirma }: {
   uuid: string; /** Upravo napravljen za izabranog klijenta. */ nov?: boolean;
@@ -100,6 +103,7 @@ export default function ObrazacScreen({ uuid, nov = false, korisnik, onNazad, on
   const { traka, pokazi, skloni } = useTraka();
   const probe = useProbe();
   const [cuje, setCuje] = useState('');
+  const [upisano, setUpisano] = useState('');
   const postaviPodsetnikOvde = async (p: Podsetnik | null) => {
     setBeleska(b => b && { ...b, meta: { ...b.meta, podsetnik: p } });
     await upisi();
@@ -115,12 +119,14 @@ export default function ObrazacScreen({ uuid, nov = false, korisnik, onNazad, on
     Keyboard.dismiss();
     skloni();
     setCuje('');
+    setUpisano('');
     const izgovoreno: string[] = [];
     await kreni('obrazac', {
-      onPromena: s => setCuje(tip === 'posao' ? s.tekucaStavka : s.tekst.split('\n').filter(Boolean).join(', ')),
+      onPromena: s => setCuje(tip === 'posao' ? s.tekucaStavka : poslednjeReci(s.tekst.split('\n').filter(Boolean).join(', '))),
       onStavka: t => {
         potrosi(proba, uuid); // jedan unos troši najviše jednu
         izgovoreno.push(t);
+        if (tip === 'posao') setUpisano(`Upisano: ${t}. Recite sledeću stavku.`);
         primac.current?.(t, izgovoreno.join(', '));
       },
       onKraj: async t => {
@@ -178,7 +184,7 @@ export default function ObrazacScreen({ uuid, nov = false, korisnik, onNazad, on
         <View style={[st.dno, { paddingBottom: 10 + ivice.bottom }]}>
           {traka}
           {slusa
-            ? <Text style={cuje ? st.cuje : st.pomoc} accessibilityLiveRegion="polite" numberOfLines={4}>{(!zavrsava && cuje) || stanje}</Text>
+            ? <Text style={cuje ? st.cuje : st.pomoc} accessibilityLiveRegion="polite" numberOfLines={4}>{zavrsava ? stanje : cuje || upisano || stanje}</Text>
             : !!opisProba && <Text style={st.pomoc}>{opisProba}</Text>}
           <View style={st.dnoRed}><DugmeGovora slusa={!!slusa} zavrsava={zavrsava} onPress={govori} /></View>
         </View>
